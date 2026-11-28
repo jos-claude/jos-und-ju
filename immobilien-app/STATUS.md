@@ -32,7 +32,7 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 ## Noch offen (Nutzer entscheidet, nicht selbst festlegen)
 - PDF-Kontoauszug mit KI als Zusatzoption (Vorschlag: ja, mit Saldo-Prüfung)
 - KI-Anbieter für Belege: OpenAI oder Anthropic (Vorschlag: austauschbar)
-- Steuerjahr der ersten Auswertung, Altdaten-Import, Anzahl Objekte, Bank
+- Altdaten-Import, Anzahl Objekte (Steuerjahr 2025 und Bank Sparkasse sind entschieden, siehe ENTSCHEIDUNGEN.md)
 - Anonymisierte Beispieldatei für den Bank-Import (für Etappe 2)
 
 ## Grobe Planung bis zur fertigen Website (Schätzung)
@@ -43,7 +43,7 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 
 ## Als Nächstes
 Etappe 1 vom Nutzer durchklicken lassen und Rückmeldungen einbauen. Danach Etappe 2 planen. Vorher klären:
-- eigenes privates Repo für den echten Betrieb?
-- Bank und anonymisierte Beispieldatei (CSV/CAMT)
-- Steuerjahr der ersten Auswertung
+- eigenes privates Repo: entschieden ja – Nutzer legt es an
+- anonymisierte Sparkassen-Beispieldatei (CSV-CAMT)
+- Steuerjahr: entschieden 2025
 - Technik für den Server (Vorschlag folgt zu Beginn von Etappe 2)

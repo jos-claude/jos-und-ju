@@ -1,0 +1,15 @@
+# Entscheidungen Immobilien-App
+
+Verbindlich beschlossen. Nicht Beschlossenes steht in `STATUS.md` unter „Noch offen“.
+
+| Datum | Entscheidung | Warum |
+|---|---|---|
+| vor Bau | Eigene Website mit Login auf eigenem EU-Server, keine Zwei-Faktor-Anmeldung | Alle Geräte sehen dieselben Daten |
+| vor Bau | KI macht beim Beleg-Scan nur Vorschläge, gebucht wird erst nach „Stimmt“ | Genauigkeit hat Vorrang |
+| vor Bau | Kontoauszug-Import als CSV oder CAMT, ohne KI | Zuverlässig und nachprüfbar |
+| vor Bau | Eigentumsform allein, gemeinsam oder GbR; GmbH nur Hinweis | GmbH gehört nicht in die Anlage V |
+| vor Bau | Nebenkostenabrechnung später als eigenes Modul | Umfang begrenzen |
+| 28.11.2026 | Etappe 1 (Prototyp mit Beispieldaten) abgeschlossen und vom Nutzer freigegeben („Passt so, weiter“) | – |
+| 28.11.2026 | Echter Betrieb kommt in ein **eigenes privates Repo** | Getrennt vom gemeinsamen Roblox-Repo |
+| 28.11.2026 | Erste Anlage-V-Auswertung für **Steuerjahr 2025** | Letztes abgeschlossenes Jahr |
+| 28.11.2026 | Bank: **Sparkasse** – Import zuerst für Sparkassen-Formate (CSV-CAMT, CAMT.053) | Dort laufen Mieten und Ausgaben |
