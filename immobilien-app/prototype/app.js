@@ -43,7 +43,7 @@
   function viewHome() {
     const cards = state.properties.map(p => {
       const open = openCount(p);
-      return `<a class="house-card" href="#/objekt/${esc(p.id)}">
+      return `<a class="house-card" href="#objekt-${esc(p.id)}">
         ${houseSvg(p.kind)}
         <p class="house-name">${esc(p.name)}</p>
         <p class="house-addr">${esc(p.street)}<br>${esc(p.zip)} ${esc(p.city)}</p>
@@ -55,7 +55,7 @@
       <p class="lead">Tippen Sie auf ein Haus, um Einnahmen und Ausgaben zu sehen.</p>
       <div class="house-grid">
         ${cards}
-        <a class="house-card add" href="#/neu">
+        <a class="house-card add" href="#neu">
           <span class="add-plus" aria-hidden="true">+</span>
           <p class="house-name">Objekt hinzufügen</p>
           <p class="house-addr">Der Assistent fragt Schritt für Schritt.</p>
@@ -66,29 +66,30 @@
   function viewProperty(id) {
     const p = findProperty(id);
     if (!p) return viewNotFound();
-    return `<a class="back" href="#/">← Zur Übersicht</a>
+    return `<a class="back" href="#start">← Zur Übersicht</a>
       <h1>${esc(p.name)}</h1>
       <p class="lead">${esc(p.street)}, ${esc(p.zip)} ${esc(p.city)}</p>
       <p>Die Objektansicht folgt in Schritt 2.</p>`;
   }
 
   function viewSetup() {
-    return `<a class="back" href="#/">← Zur Übersicht</a>
+    return `<a class="back" href="#start">← Zur Übersicht</a>
       <h1>Objekt hinzufügen</h1>
       <p>Der Einrichtungs-Assistent folgt in Schritt 3.</p>`;
   }
 
   function viewNotFound() {
-    return `<h1>Seite nicht gefunden</h1><p><a class="btn" href="#/">Zur Übersicht</a></p>`;
+    return `<h1>Seite nicht gefunden</h1><p><a class="btn" href="#start">Zur Übersicht</a></p>`;
   }
 
   // ---------- Router ----------
   function route() {
-    const parts = (location.hash.replace(/^#\/?/, "") || "").split("/");
+    // Adressen: #start, #objekt-<id>, #neu (nur Buchstaben, Ziffern, Bindestriche)
+    const h = location.hash.replace(/^#/, "");
     let html;
-    if (!parts[0]) html = viewHome();
-    else if (parts[0] === "objekt") html = viewProperty(parts[1]);
-    else if (parts[0] === "neu") html = viewSetup();
+    if (!h || h === "start") html = viewHome();
+    else if (h.startsWith("objekt-")) html = viewProperty(h.slice(7));
+    else if (h === "neu") html = viewSetup();
     else html = viewNotFound();
     app.innerHTML = html;
     app.focus();

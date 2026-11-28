@@ -9,7 +9,12 @@ Stand: 28.11.2026
 | 1 | Grundgerüst, Beispieldaten (3 erfundene Objekte), Startseite mit Haus-Symbolen | ✅ fertig |
 | 2 | Objektansicht: Einnahmen/Ausgaben, nur bestätigte Buchungen zählen, offene getrennt | ⏳ als Nächstes |
 | 3 | Einrichtungs-Assistent (eine Frage pro Bildschirm) inkl. AfA-Abfrage | offen |
-| 4 | Online stellen zum Testen auf dem Handy (privater claude.ai-Link) | offen |
+| 4 | Online stellen zum Testen auf dem Handy (privater claude.ai-Link) | ✅ Startseite online, wird nach jedem Schritt aktualisiert |
+
+## Link zum Testen
+https://claude.ai/artifact/9KHMWGjhKZy7RYyu1GK7Cg (privat, nur für den Besitzer sichtbar)
+
+Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body>` und ohne die Meta-Zeilen für Zeichensatz und Viewport, plus `style.css`, `app.js` und `sample-data.js` als zusätzliche Dateien.
 
 ## Technik (Etappe 1)
 - `prototype/`: HTML, CSS, JavaScript ohne Build und ohne Server.
