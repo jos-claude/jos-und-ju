@@ -90,6 +90,55 @@
     if (logout) logout.hidden = !(API && currentUser);
     if (foot && API) foot.textContent = "Keine Steuerberatung. Ergebnisse bitte vom Steuerberater prüfen lassen.";
   }
+  // ---------- Bearbeiten / Löschen (Server oder Browser) ----------
+  const INCOME_CATS = ["rent", "operating_costs"];
+  function findBooking(id) {
+    for (const p of state.properties) { const b = p.bookings.find(x => x.id === id); if (b) return { p, b }; }
+    return null;
+  }
+  function localValidate(input) {
+    if (!CATEGORIES[input.category] || input.category === "loan_rate") throw new Error("Bitte eine Art auswählen.");
+    if (!Number.isInteger(input.amount) || input.amount <= 0) throw new Error("Bitte einen Betrag größer als 0 eingeben.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date || "")) throw new Error("Bitte ein gültiges Datum eingeben.");
+    if (!String(input.text || "").trim()) throw new Error("Bitte eine kurze Beschreibung eingeben.");
+    if (!["cash", "bank"].includes(input.payment)) throw new Error("Bitte angeben, ob bar oder per Überweisung bezahlt wurde.");
+    return { ...input, source: input.payment === "cash" ? "Von Hand (bar)" : "Von Hand (Überweisung)", amount: INCOME_CATS.includes(input.category) ? input.amount : -input.amount, text: input.text.trim(), counterparty: (input.counterparty || "").trim() };
+  }
+  function localLog(propertyId, action, text) {
+    state.log.push({ propertyId, action, text, amount: 0, when: new Date().toLocaleString("de-DE"), at: new Date().toISOString() });
+  }
+  async function updateProperty(p) {
+    if (API) { await api("PUT", `/api/properties/${encodeURIComponent(p.id)}`, p); return reload(); }
+    const old = findProperty(p.id);
+    Object.assign(old, { ...p, bookings: old.bookings });
+    localLog(p.id, "updated", "Objekt bearbeitet"); saveState();
+  }
+  async function deleteProperty(id) {
+    if (API) { await api("DELETE", `/api/properties/${encodeURIComponent(id)}`); return reload(); }
+    state.properties = state.properties.filter(p => p.id !== id);
+    localLog(id, "deleted", "Objekt gelöscht"); saveState();
+  }
+  async function createBooking(propertyId, input) {
+    if (API) { await api("POST", `/api/properties/${encodeURIComponent(propertyId)}/bookings`, input); return reload(); }
+    const v = localValidate(input);
+    findProperty(propertyId).bookings.push({ id: "b" + Date.now().toString(36), ...v, status: "confirmed" });
+    localLog(propertyId, "created", "Buchung von Hand"); saveState();
+  }
+  async function updateBooking(id, input) {
+    if (API) { await api("PUT", `/api/bookings/${encodeURIComponent(id)}`, input); return reload(); }
+    const { p, b } = findBooking(id);
+    const v = localValidate(input);
+    if (!String(b.source || "").startsWith("Von Hand")) delete v.source; // Herkunft bleibt
+    Object.assign(b, v);
+    localLog(p.id, "updated", "Buchung bearbeitet"); saveState();
+  }
+  async function deleteBooking(id) {
+    if (API) { await api("DELETE", `/api/bookings/${encodeURIComponent(id)}`); importView.transactions = null; return reload(); }
+    const { p } = findBooking(id);
+    p.bookings = p.bookings.filter(b => b.id !== id);
+    localLog(p.id, "deleted", "Buchung gelöscht"); saveState();
+  }
+
   // Neues Objekt speichern; gibt die ID zurück
   async function addProperty(p) {
     if (API) { const r = await api("POST", "/api/properties", p); await reload(); return r.id; }
@@ -159,7 +208,7 @@
   }
 
   function wizardCtx() {
-    return { state, addProperty, route, esc, euro, dateDe, LABELS, afaBox,
+    return { state, addProperty, updateProperty, route, esc, euro, dateDe, LABELS, afaBox,
              backLink: backLink("#start", "Zur Übersicht") };
   }
 
@@ -235,6 +284,7 @@
       <nav class="big-nav">
         <a class="nav-tile" href="#objekt-${id}-einnahmen"><span class="nav-icon income" aria-hidden="true">+</span>Einnahmen</a>
         <a class="nav-tile" href="#objekt-${id}-ausgaben"><span class="nav-icon expense" aria-hidden="true">−</span>Ausgaben</a>
+        <a class="nav-tile" href="#objekt-${id}-buchen"><span class="nav-icon" aria-hidden="true">✎</span>Buchung eintragen</a>
         <a class="nav-tile" href="#objekt-${id}-daten"><span class="nav-icon" aria-hidden="true">i</span>Objektdaten</a>
       </nav>`;
   }
@@ -243,14 +293,14 @@
   function bookingRow(b) {
     const c = cat(b);
     const notDeductible = c.type === "expense" && c.deductible === false;
-    return `<li class="booking${notDeductible ? " muted" : ""}">
+    return `<li><a class="booking tx-link${notDeductible ? " muted" : ""}" href="#buchung-${esc(b.id)}">
       <div class="booking-main">
         <span class="booking-text">${esc(b.text)}</span>
         <span class="booking-sub">${dateDe(b.date)} · ${esc(b.counterparty)}</span>
         ${notDeductible ? `<span class="tag">nicht absetzbar</span>` : ""}
       </div>
       <span class="booking-amount ${c.type}">${euro(Math.abs(b.amount))}</span>
-    </li>`;
+    </a></li>`;
   }
 
   function viewList(p, type) {
@@ -300,6 +350,7 @@
             <button type="submit" class="btn">✓ Stimmt, aufteilen</button>
           </form>`
           : `<button class="btn" data-action="confirm" data-id="${esc(b.id)}">✓ Stimmt</button>`}
+        <a class="card-link" href="#buchung-${esc(b.id)}">Bearbeiten</a>
         ${API && b.transactionId ? `<button class="link-btn" data-action="unassign" data-id="${esc(b.id)}">Falsch zugeordnet – Zuordnung lösen</button>` : ""}
       </li>`;
     }).join("");
@@ -334,10 +385,95 @@
         ${row("Grund und Boden", `${esc(a.landSharePercent)}&nbsp;% (Quelle: ${esc(LABELS.landShareSource[a.landShareSource])})${landCheck}`)}
         ${row("Darlehen", loans)}
       </dl>
-      ${afaBox(p)}`;
+      ${afaBox(p)}
+      <div class="wiz-actions">
+        <a class="btn" href="#bearbeiten-${esc(p.id)}">Objekt bearbeiten</a>
+      </div>
+      <div class="danger-zone" id="danger-${esc(p.id)}">
+        <button class="link-btn danger" data-action="ask-delete-property" data-id="${esc(p.id)}">Objekt löschen …</button>
+      </div>`;
   }
 
   function viewSetup() { return window.Wizard.view(wizardCtx()); }
+  function viewEditProperty(p) { return window.Wizard.view({ ...wizardCtx(), editProperty: p, backLink: backLink(`#objekt-${esc(p.id)}-daten`, "Zurück") }); }
+
+  let bookingForm = { error: "", confirmDelete: false };
+  function centsInput(c) { return c == null ? "" : (Math.abs(c) / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function categoryOptions(selected, onlyType, allowRate) {
+    const group = (type, label) => {
+      const opts = Object.entries(CATEGORIES)
+        .filter(([k, c]) => c.type === type && (k !== "loan_rate" || allowRate))
+        .map(([k, c]) => `<option value="${k}" ${k === selected ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+      return `<optgroup label="${label}">${opts}</optgroup>`;
+    };
+    return `<option value="">Bitte wählen …</option>`
+      + (onlyType !== "expense" ? group("income", "Einnahmen") : "")
+      + (onlyType !== "income" ? group("expense", "Ausgaben") : "");
+  }
+  // b = vorhandene Buchung oder null (neu); p = Objekt
+  function viewBookingForm(p, b) {
+    const fromBank = !!(b && b.transactionId);
+    const back = b ? (b.status === "open" ? `#objekt-${esc(p.id)}-offen` : `#objekt-${esc(p.id)}-${cat(b).type === "income" ? "einnahmen" : "ausgaben"}`) : `#objekt-${esc(p.id)}`;
+    const lockType = fromBank ? (b.amount >= 0 ? "income" : "expense") : null;
+    const f = bookingForm;
+    return `${backLink(back, esc(p.name))}
+      <h1>${b ? "Buchung bearbeiten" : "Buchung eintragen"}</h1>
+      ${b ? `<p class="lead">${b.status === "confirmed" ? "Bestätigt" : "Offen"} · Herkunft: ${esc(b.source)}</p>`
+          : `<p class="lead">Für ${esc(p.name)}. Von Hand eingetragene Buchungen gelten sofort als bestätigt.</p>`}
+      <form id="booking-form" class="wiz-form" data-property="${esc(p.id)}" data-id="${b ? esc(b.id) : ""}" data-back="${back}" novalidate>
+        <label class="wiz-label" for="bk-cat">Art</label>
+        <select class="wiz-input" id="bk-cat" name="category">${categoryOptions(b ? b.category : "", lockType, b && b.category === "loan_rate")}</select>
+        ${fromBank ? `<p class="hint">Datum und Betrag stammen aus dem Kontoauszug und können nicht geändert werden.</p>
+          <dl class="facts"><dt>Datum</dt><dd>${dateDe(b.date)}</dd><dt>Betrag</dt><dd>${euro(b.amount)}</dd><dt>Von / An</dt><dd>${esc(b.counterparty)}</dd></dl>`
+        : `<label class="wiz-label" for="bk-amount">Betrag in Euro (ohne Minus)</label>
+          <input class="wiz-input short" id="bk-amount" name="amount" inputmode="decimal" value="${b ? centsInput(b.amount) : ""}" placeholder="z. B. 184,50">
+          <label class="wiz-label" for="bk-date">Datum</label>
+          <input class="wiz-input short" id="bk-date" name="date" type="date" value="${b ? esc(b.date) : ""}">
+          <fieldset class="pay-choice"><legend class="wiz-label">Bezahlt per</legend>
+            <label class="choice radio"><input type="radio" name="payment" value="cash" ${b && b.source === "Von Hand (bar)" ? "checked" : ""}>
+              <span class="choice-label">Bar</span><span class="choice-sub">Kommt in keinem Kontoauszug vor</span></label>
+            <label class="choice radio"><input type="radio" name="payment" value="bank" ${b && b.source === "Von Hand (Überweisung)" ? "checked" : ""}>
+              <span class="choice-label">Überweisung</span><span class="choice-sub">oder Lastschrift. Den Umsatz dann nicht zusätzlich aus dem Kontoauszug zuordnen, sonst doppelt.</span></label>
+          </fieldset>
+          <label class="wiz-label" for="bk-cp">Von / An (optional)</label>
+          <input class="wiz-input" id="bk-cp" name="counterparty" value="${b ? esc(b.counterparty) : ""}" placeholder="z. B. Mieter, Handwerker, Bank">`}
+        <label class="wiz-label" for="bk-text">Beschreibung</label>
+        <input class="wiz-input" id="bk-text" name="text" value="${b ? esc(b.text) : ""}" placeholder="z. B. Reparatur Heizung">
+        <p class="wiz-error" role="alert" id="bk-error" ${f.error ? "" : "hidden"}>${esc(f.error)}</p>
+        <div class="wiz-actions"><button type="submit" class="btn">Speichern</button><a class="btn secondary" href="${back}">Abbrechen</a></div>
+      </form>
+      ${b ? `<div class="danger-zone">${f.confirmDelete
+          ? `<p>${fromBank ? "Die Buchung wird gelöscht. Der Kontoumsatz kommt zurück in „Noch nicht zugeordnet“." + (b.category === "loan_interest" || b.category === "loan_repayment" ? " Zins und Tilgung dieser Rate werden beide entfernt." : "") : "Die Buchung wird gelöscht. Im Protokoll bleibt sie nachvollziehbar."}</p>
+             <div class="btn-row"><button class="btn danger" data-action="delete-booking" data-id="${esc(b.id)}" data-back="${back}">Ja, löschen</button>
+             <button class="btn secondary" data-action="cancel-delete-booking">Nein</button></div>`
+          : `<button class="link-btn danger" data-action="ask-delete-booking">Buchung löschen …</button>`}</div>` : ""}`;
+  }
+  async function submitBooking(form) {
+    const pid = form.dataset.property, id = form.dataset.id;
+    const el = form.elements;
+    const input = { category: el.category.value, text: el.text.value };
+    if (el.amount) {
+      input.amount = window.Wizard.parseEuro(el.amount.value);
+      input.date = el.date.value;
+      input.counterparty = el.counterparty.value;
+      input.payment = (form.querySelector("input[name=payment]:checked") || {}).value || "";
+    }
+    // Fehler im Formular anzeigen, ohne die Eingaben zu verlieren
+    const showError = msg => {
+      const box = document.getElementById("bk-error");
+      box.textContent = msg; box.hidden = false;
+      form.querySelector("button[type=submit]").disabled = false;
+      box.scrollIntoView({ block: "center" });
+    };
+    if (el.amount && (input.amount == null || isNaN(input.amount))) { showError("Bitte einen Betrag eingeben, z. B. 184,50."); return; }
+    form.querySelector("button[type=submit]").disabled = true;
+    try {
+      const back = form.dataset.back || "#objekt-" + pid;
+      if (id) await updateBooking(id, input); else await createBooking(pid, input);
+      bookingForm = { error: "", confirmDelete: false };
+      if (location.hash === back) route(); else location.hash = back;
+    } catch (e) { showError(e.message); }
+  }
 
   // ---------- Anmeldung ----------
   function viewLogin() {
@@ -622,6 +758,26 @@
       api("DELETE", `/api/rules/${encodeURIComponent(el.dataset.id)}`)
         .then(() => { rulesView = { rules: null, error: "", confirmDelete: null }; return reload(); })
         .catch(err => { rulesView.error = err.message; route(); });
+    } else if (action === "ask-delete-property") {
+      const p = findProperty(el.dataset.id);
+      el.parentElement.innerHTML = `<p><strong>„${esc(p.name)}“ wirklich löschen?</strong> Das Objekt und seine Buchungen werden ausgeblendet.
+        ${API ? "Zugeordnete Kontoumsätze kommen zurück in „Noch nicht zugeordnet“, Regeln für dieses Objekt werden gelöscht. " : ""}Im Protokoll bleibt alles nachvollziehbar.</p>
+        <div class="btn-row"><button class="btn danger" data-action="delete-property" data-id="${esc(p.id)}">Ja, löschen</button>
+        <button class="btn secondary" data-action="cancel-delete">Nein</button></div>`;
+    } else if (action === "cancel-delete") {
+      route();
+    } else if (action === "delete-property") {
+      el.disabled = true;
+      deleteProperty(el.dataset.id).then(() => { location.hash = "#start"; route(); }).catch(err => { el.disabled = false; alert_(err.message); });
+    } else if (action === "ask-delete-booking") {
+      bookingForm.confirmDelete = true; route();
+    } else if (action === "cancel-delete-booking") {
+      bookingForm.confirmDelete = false; route();
+    } else if (action === "delete-booking") {
+      el.disabled = true;
+      const back = el.dataset.back;
+      deleteBooking(el.dataset.id).then(() => { bookingForm = { error: "", confirmDelete: false }; location.hash = back; route(); })
+        .catch(err => { el.disabled = false; alert_(err.message); });
     } else if (action === "retry") {
       loading = true; route(); reload();
     } else if (action === "cancel-reset") {
@@ -641,6 +797,7 @@
       return;
     }
     if (e.target.id === "assign-form") { e.preventDefault(); submitAssign(e.target); return; }
+    if (e.target.id === "booking-form") { e.preventDefault(); submitBooking(e.target); return; }
     if (e.target.classList.contains("split-form")) {
       e.preventDefault();
       const f = e.target;
@@ -693,6 +850,8 @@
     else if (!h || h === "start") html = viewHome();
     else if (h === "neu") html = viewSetup();
     else if (h === "pruefliste") html = viewChecks();
+    else if (h.startsWith("bearbeiten-")) { const p = findProperty(h.slice(11)); html = p ? viewEditProperty(p) : viewNotFound(); }
+    else if (h.startsWith("buchung-")) { const f = findBooking(h.slice(8)); html = f ? viewBookingForm(f.p, f.b) : viewNotFound(); }
     else if (h === "import" && API) html = viewImport();
     else if (h === "regeln" && API) html = viewRules();
     else if (h.startsWith("umsatz-") && API) html = viewTx(h.slice(7));
@@ -705,12 +864,14 @@
       else if (sub === "ausgaben") html = viewList(p, "expense");
       else if (sub === "offen") html = viewOpen(p);
       else if (sub === "daten") html = viewDetails(p);
+      else if (sub === "buchen") html = viewBookingForm(p, null);
       else html = viewNotFound();
     } else html = viewNotFound();
     app.innerHTML = html;
     if (h !== "import") importView.flash = "";
     if (!h.startsWith("umsatz-")) txView.error = "";
     if (h !== "regeln") rulesView = { rules: null, error: "", confirmDelete: null };
+    if (!h.startsWith("buchung-") && !h.endsWith("-buchen")) bookingForm = { error: "", confirmDelete: false };
     app.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }

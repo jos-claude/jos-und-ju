@@ -257,4 +257,14 @@ select.wiz-input { appearance: auto; }
 .check-item.yellow a { background: var(--open-bg); border-color: var(--open-border); }
 .check-item span { font-size: 0.85rem; }
 
+/* Bearbeiten / Löschen */
+.danger-zone { margin-top: 32px; padding-top: 16px; border-top: 2px solid var(--border); }
+.link-btn.danger { color: var(--expense); }
+.btn.danger { background: var(--expense); border-color: var(--expense); color: #fff; }
+.card-link { display: inline-block; margin: 10px 16px 0 0; }
+.edit-note { background: var(--surface); border: 2px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 0 0 16px; }
+a.btn { text-align: center; }
+
+.pay-choice { border: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; }
+
 .footnote { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 0 16px 24px; }

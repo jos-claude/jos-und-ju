@@ -19,15 +19,49 @@
       }
     };
   }
-  let draft = loadDraft();
+  let draft = loadDraft();          // Entwurf für ein neues Objekt (bleibt im Browser gespeichert)
+  let editDraft = null;             // Bearbeiten eines bestehenden Objekts (nur im Speicher)
+  let active = draft;
   let error = "";
 
   function loadDraft() {
     try { const raw = localStorage.getItem(DRAFT_KEY); if (raw) return JSON.parse(raw); } catch (e) { /* ignorieren */ }
     return emptyDraft();
   }
-  function saveDraft() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (e) { /* ignorieren */ } }
-  function clearDraft() { draft = emptyDraft(); try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignorieren */ } }
+  function saveDraft() {
+    if (active !== draft) return;
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (e) { /* ignorieren */ }
+  }
+  function clearDraft() {
+    const wasActive = active === draft;
+    draft = emptyDraft();
+    if (wasActive) active = draft;
+    try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignorieren */ }
+  }
+
+  // Bestehendes Objekt → Antworten des Assistenten
+  function fromProperty(p) {
+    const a = p.afa || {};
+    const l = (p.loans || [])[0];
+    return {
+      name: p.name, street: p.street, zip: p.zip, city: p.city,
+      kind: p.kind, ownership: p.ownership, ownershipShare: p.ownershipShare, acquisition: p.acquisition,
+      buildingAge: p.buildingAge, usage: p.usage,
+      purchaseDate: a.purchaseDate || "", purchasePrice: a.purchasePrice ?? null, incidentalCosts: a.incidentalCosts ?? null,
+      buildYear: a.buildYear ?? null, landSharePercent: a.landSharePercent ?? null, landShareSource: a.landShareSource || "",
+      hasLoan: l ? "yes" : "no", loanBank: l ? l.bank : "", loanNumber: l ? l.number : "",
+      interestManual: l ? (l.interestManual ? "yes" : "no") : ""
+    };
+  }
+  function ensureEdit(p) {
+    if (!editDraft || editDraft.editId !== p.id) {
+      editDraft = { editId: p.id, extraLoans: (p.loans || []).slice(1), data: fromProperty(p), step: 0 };
+      active = editDraft;
+      editDraft.step = visibleSteps().length - 1; // direkt zur Zusammenfassung
+      error = "";
+    }
+    return editDraft;
+  }
 
   // ---------- Eingaben lesen ----------
   // Euro-Betrag in deutscher Schreibweise ("210.000,50") oder mit Punkt ("210000.50") → Cent
@@ -158,12 +192,12 @@
     { id: "summary", type: "summary", title: "Alles richtig?" }
   ];
 
-  function visibleSteps() { return STEPS.filter(s => !s.show || s.show(draft.data)); }
-  function val(x) { return typeof x === "function" ? x(draft.data) : x; }
+  function visibleSteps() { return STEPS.filter(s => !s.show || s.show(active.data)); }
+  function val(x) { return typeof x === "function" ? x(active.data) : x; }
 
   // ---------- Darstellung ----------
   function renderField(f, ctx) {
-    const d = draft.data;
+    const d = active.data;
     let v = d[f.key];
     if ((v == null || v === "") && f.defaultFor) v = f.defaultFor(d);
     if (f.euro) v = centsToInput(v);
@@ -176,26 +210,28 @@
   }
 
   function view(ctx) {
+    active = ctx.editProperty ? ensureEdit(ctx.editProperty) : draft;
     const steps = visibleSteps();
-    if (draft.step >= steps.length) draft.step = steps.length - 1;
-    const s = steps[draft.step];
-    const n = draft.step + 1, total = steps.length;
+    if (active.step >= steps.length) active.step = steps.length - 1;
+    const s = steps[active.step];
+    const n = active.step + 1, total = steps.length;
     const progress = `<div class="wiz-progress" aria-label="Frage ${n} von ${total}">
         <progress class="wiz-bar" max="${total}" value="${n}"></progress>
         <span>Frage ${n} von ${total}</span></div>`;
-    const back = draft.step > 0
+    const back = active.step > 0
       ? `<button type="button" class="btn secondary" data-action="wiz-back">← Zurück</button>` : "";
     const cancel = `<button type="button" class="link-btn" data-action="wiz-cancel">Abbrechen</button>`;
     const err = error ? `<p class="wiz-error" role="alert">${ctx.esc(error)}</p>` : "";
-    const head = `<div class="wiz-top">${ctx.backLink}${cancel}</div>${progress}
+    const head = `<div class="wiz-top">${ctx.backLink}${cancel}</div>
+      ${active.editId ? `<p class="edit-note">Objekt bearbeiten: Tippen Sie bei der Antwort, die Sie ändern möchten, auf „Ändern“.</p>` : progress}
       <h1>${ctx.esc(val(s.title))}</h1>
       ${s.help ? `<p class="wiz-help">${ctx.esc(val(s.help))}</p>` : ""}`;
 
     if (s.type === "summary") return head + err + summary(ctx) + `<div class="wiz-actions">${back}
-      <button type="button" class="btn" data-action="wiz-save">✓ Objekt speichern</button></div>`;
+      <button type="button" class="btn" data-action="wiz-save">✓ ${active.editId ? "Änderungen speichern" : "Objekt speichern"}</button></div>`;
 
     if (s.type === "choice") {
-      const cur = draft.data[s.key];
+      const cur = active.data[s.key];
       const opts = s.options.map(([v, label, sub]) =>
         `<button type="button" class="choice${cur === v ? " selected" : ""}" data-action="wiz-choose" data-value="${v}">
           <span class="choice-label">${ctx.esc(label)}</span>${sub ? `<span class="choice-sub">${ctx.esc(sub)}</span>` : ""}
@@ -215,7 +251,7 @@
   // Objekt aus dem Entwurf bauen (gleiches Format wie die Beispieldaten)
   function toProperty(d) {
     return {
-      id: "p" + Date.now().toString(36),
+      id: active.editId || "p" + Date.now().toString(36),
       name: d.name.trim(), street: d.street.trim(), zip: d.zip.trim(), city: d.city.trim(),
       kind: d.kind, ownership: d.ownership,
       ownershipShare: d.ownership === "sole" ? 100 : d.ownershipShare,
@@ -225,13 +261,14 @@
         incidentalCosts: d.acquisition === "purchase" ? (d.incidentalCosts || 0) : 0,
         buildYear: d.buildYear, landSharePercent: d.landSharePercent, landShareSource: d.landShareSource
       },
-      loans: d.hasLoan === "yes" ? [{ bank: d.loanBank.trim(), number: d.loanNumber.trim(), interestManual: d.interestManual === "yes" }] : [],
+      loans: (d.hasLoan === "yes" ? [{ bank: d.loanBank.trim(), number: d.loanNumber.trim(), interestManual: d.interestManual === "yes" }] : [])
+        .concat(active.extraLoans || []),
       bookings: []
     };
   }
 
   function summary(ctx) {
-    const d = draft.data;
+    const d = active.data;
     const L = ctx.LABELS;
     const p = toProperty(d);
     const steps = visibleSteps();
@@ -265,20 +302,34 @@
       if (f.euro) v = parseEuro(raw);
       else if (f.percent) v = parsePercent(raw);
       else if (f.year) v = raw.trim() ? Number(raw.trim()) : null;
-      draft.data[f.key] = v;
+      active.data[f.key] = v;
     });
   }
 
+  // Beim Bearbeiten: nach einer Änderung zurück zur Zusammenfassung – außer eine (neue) Frage ist noch unbeantwortet
+  function nextIncomplete(from) {
+    const steps = visibleSteps();
+    for (let i = from; i < steps.length - 1; i++) {
+      const st = steps[i];
+      if ((active.revisit || []).includes(st.id)) return i;
+      if (st.type === "choice" ? !active.data[st.key] : (st.check && st.check(active.data))) return i;
+    }
+    return steps.length - 1;
+  }
+  // Fragen, die nach einer Änderung neu beantwortet werden müssen
+  const DEPENDENT = { acquisition: ["purchaseDate", "purchasePrice", "incidentalCosts"], landShareSource: ["landShare"] };
   function next(ctx) {
     error = "";
-    draft.step = Math.min(draft.step + 1, visibleSteps().length - 1);
+    const cur = visibleSteps()[active.step];
+    if (active.revisit && cur) active.revisit = active.revisit.filter(id => id !== cur.id);
+    active.step = active.editId ? nextIncomplete(active.step + 1) : Math.min(active.step + 1, visibleSteps().length - 1);
     saveDraft(); ctx.route();
   }
 
   function onSubmit(form, ctx) {
-    const s = visibleSteps()[draft.step];
+    const s = visibleSteps()[active.step];
     readForm(form, s);
-    error = s.check ? s.check(draft.data) : "";
+    error = s.check ? s.check(active.data) : "";
     saveDraft();
     if (error) { ctx.route(); const el = document.getElementById("wiz-form"); if (el) el.querySelector("input").focus(); return; }
     next(ctx);
@@ -286,24 +337,32 @@
 
   function onAction(el, ctx) {
     const a = el.dataset.action;
-    const s = visibleSteps()[draft.step];
+    const s = visibleSteps()[active.step];
     if (a === "wiz-choose") {
-      draft.data[s.key] = el.dataset.value;
-      if (s.key === "ownership" && el.dataset.value === "sole") draft.data.ownershipShare = 100;
-      if (s.key === "ownership" && el.dataset.value !== "sole" && draft.data.ownershipShare === 100) draft.data.ownershipShare = null;
+      if (active.editId && DEPENDENT[s.key] && active.data[s.key] !== el.dataset.value) {
+        active.revisit = [...new Set([...(active.revisit || []), ...DEPENDENT[s.key]])];
+      }
+      active.data[s.key] = el.dataset.value;
+      if (s.key === "ownership" && el.dataset.value === "sole") active.data.ownershipShare = 100;
+      if (s.key === "ownership" && el.dataset.value !== "sole" && active.data.ownershipShare === 100) active.data.ownershipShare = null;
       if (el.dataset.value === "gmbh") { error = ""; saveDraft(); ctx.route(); return; }
       next(ctx);
     } else if (a === "wiz-back") {
-      error = ""; draft.step = Math.max(0, draft.step - 1); saveDraft(); ctx.route();
+      error = ""; active.step = Math.max(0, active.step - 1); saveDraft(); ctx.route();
     } else if (a === "wiz-goto") {
-      error = ""; draft.step = Number(el.dataset.step); saveDraft(); ctx.route();
+      error = ""; active.step = Number(el.dataset.step); saveDraft(); ctx.route();
     } else if (a === "wiz-cancel") {
-      clearDraft(); error = ""; location.hash = "#start";
+      error = "";
+      if (active.editId) { const id = active.editId; editDraft = null; location.hash = "#objekt-" + id + "-daten"; }
+      else { clearDraft(); location.hash = "#start"; }
     } else if (a === "wiz-save") {
-      const p = toProperty(draft.data);
+      const p = toProperty(active.data);
       el.disabled = true;
-      ctx.addProperty(p)
-        .then(id => { clearDraft(); error = ""; location.hash = "#objekt-" + id; })
+      (active.editId ? ctx.updateProperty(p).then(() => p.id) : ctx.addProperty(p))
+        .then(id => {
+          if (active.editId) { editDraft = null; error = ""; location.hash = "#objekt-" + id + "-daten"; }
+          else { clearDraft(); error = ""; location.hash = "#objekt-" + id; }
+        })
         .catch(err => { error = "Speichern fehlgeschlagen: " + err.message; el.disabled = false; ctx.route(); });
     }
   }

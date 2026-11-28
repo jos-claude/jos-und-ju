@@ -8,6 +8,7 @@ const store = require("./db");
 const auth = require("./auth");
 const bankImport = require("./bank-import");
 const assign = require("./assign");
+const edit = require("./edit");
 
 // Einfache Bremse gegen Passwort-Raten von einer Adresse aus (zusätzlich zur Sperre pro Benutzer)
 function ipLimiter(max, windowMs) {
@@ -91,6 +92,27 @@ function createApp(db, opts = {}) {
   app.post("/api/properties", (req, res) => {
     const id = store.createProperty(db, req.body || {});
     res.status(201).json({ id });
+  });
+
+  app.put("/api/properties/:id", (req, res) => {
+    edit.updateProperty(db, req.params.id, req.body || {}, req.user.username);
+    res.json({ ok: true });
+  });
+  app.delete("/api/properties/:id", (req, res) => {
+    edit.deleteProperty(db, req.params.id, req.user.username);
+    res.json({ ok: true });
+  });
+  app.post("/api/properties/:id/bookings", (req, res) => {
+    const id = edit.createManualBooking(db, req.params.id, req.body || {}, req.user.username);
+    res.status(201).json({ id });
+  });
+  app.put("/api/bookings/:id", (req, res) => {
+    const changed = edit.updateBooking(db, req.params.id, req.body || {}, req.user.username);
+    res.json({ ok: true, changed });
+  });
+  app.delete("/api/bookings/:id", (req, res) => {
+    const result = edit.deleteBooking(db, req.params.id, req.user.username);
+    res.json({ ok: true, result });
   });
 
   app.post("/api/bookings/:id/confirm", (req, res) => {

@@ -352,3 +352,79 @@ test("Prüfliste: aufgeteilte Darlehensrate gilt nicht als Doppelbuchung; sauber
   };
   assert.deepEqual(computeChecks({ taxYear: 2025, properties: [p] }, Afa), []);
 });
+
+// ---------- Bearbeiten / Löschen ----------
+test("Objekt bearbeiten: Änderung gespeichert und mit altem/neuem Wert protokolliert; ungültig abgelehnt", async () => {
+  const { db, server, call } = await start();
+  const p1 = (await call("GET", "/api/state")).body.properties[0];
+  const upd = { ...p1, name: "Wohnung Lindenweg (neu)", afa: { ...p1.afa, landSharePercent: 22, landShareSource: "contract" } };
+  assert.equal((await call("PUT", `/api/properties/${p1.id}`, upd)).status, 200);
+  const after = (await call("GET", "/api/state")).body.properties[0];
+  assert.equal(after.name, "Wohnung Lindenweg (neu)");
+  assert.equal(after.afa.landSharePercent, 22);
+  assert.equal(after.bookings.length, p1.bookings.length, "Buchungen bleiben");
+  const log = JSON.parse(db.prepare("SELECT details FROM audit_log WHERE action = 'updated' AND entity = 'property'").get().details);
+  assert.deepEqual(log.changes.name, { from: "Wohnung Lindenweg", to: "Wohnung Lindenweg (neu)" });
+  assert.equal((await call("PUT", `/api/properties/${p1.id}`, { ...upd, zip: "1" })).status, 400);
+  assert.equal((await call("PUT", "/api/properties/gibtsnicht", upd)).status, 404);
+  server.close();
+});
+
+test("Buchung von Hand: anlegen (sofort bestätigt, Vorzeichen aus der Art), bearbeiten, löschen", async () => {
+  const { db, server, call } = await start();
+  const p1 = (await call("GET", "/api/state")).body.properties[0];
+  const bad = await call("POST", `/api/properties/${p1.id}/bookings`, { category: "repairs", amount: -5, date: "2025-05-01", text: "x" });
+  assert.equal(bad.status, 400);
+  assert.equal((await call("POST", `/api/properties/${p1.id}/bookings`, { category: "loan_rate", amount: 100, date: "2025-05-01", text: "x" })).status, 400);
+  const r = await call("POST", `/api/properties/${p1.id}/bookings`, { category: "repairs", amount: 12345, date: "2025-05-01", text: "Tür repariert", counterparty: "Tischler", payment: "cash" });
+  assert.equal(r.status, 201);
+  let b = (await call("GET", "/api/state")).body.properties[0].bookings.find(x => x.id === r.body.id);
+  assert.equal(b.amount, -12345); assert.equal(b.status, "confirmed"); assert.equal(b.source, "Von Hand (bar)");
+  assert.equal((await call("PUT", `/api/bookings/${b.id}`, { category: "rent", amount: 50000, date: "2025-05-02", text: "Miete Mai", counterparty: "Mieter", payment: "bank" })).status, 200);
+  b = (await call("GET", "/api/state")).body.properties[0].bookings.find(x => x.id === r.body.id);
+  assert.equal(b.amount, 50000, "Einnahme → positiv");
+  assert.equal(b.source, "Von Hand (Überweisung)");
+  assert.equal((await call("POST", `/api/properties/${p1.id}/bookings`, { category: "repairs", amount: 100, date: "2025-05-01", text: "ohne Zahlungsart" })).status, 400);
+  assert.equal((await call("DELETE", `/api/bookings/${b.id}`)).body.result, "deleted");
+  assert.ok(!(await call("GET", "/api/state")).body.properties[0].bookings.some(x => x.id === b.id), "ausgeblendet");
+  assert.ok(db.prepare("SELECT deleted_at FROM bookings WHERE id = ?").get(b.id).deleted_at, "nur ausgeblendet, nicht entfernt");
+  assert.equal((await call("PUT", `/api/bookings/${b.id}`, { category: "rent", amount: 1, date: "2025-05-02", text: "x" })).status, 404);
+  server.close();
+});
+
+test("Buchung aus Kontoauszug: Datum/Betrag gesperrt; Löschen gibt Umsatz frei (auch aufgeteilte Rate)", async () => {
+  const { server, call } = await start();
+  await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"));
+  const p1 = (await call("GET", "/api/state")).body.properties[0];
+  const rate = (await call("GET", "/api/transactions")).body.find(t => t.amount === -70000);
+  const { bookingId } = (await call("POST", `/api/transactions/${rate.id}/assign`, { propertyId: p1.id, category: "loan_rate" })).body;
+  await call("POST", `/api/bookings/${bookingId}/confirm`, { interest: 40000 });
+  const bs = (await call("GET", "/api/state")).body.properties[0].bookings.filter(b => b.transactionId === rate.id);
+  assert.equal(bs.length, 2);
+  const interest = bs.find(b => b.category === "loan_interest");
+  assert.equal((await call("PUT", `/api/bookings/${interest.id}`, { category: "loan_interest", amount: 1, text: "x" })).status, 400);
+  assert.equal((await call("PUT", `/api/bookings/${interest.id}`, { category: "loan_interest", date: "2025-01-01", text: "x" })).status, 400);
+  assert.equal((await call("PUT", `/api/bookings/${interest.id}`, { category: "loan_interest", text: "Zinsen Januar" })).status, 200);
+  assert.equal((await call("DELETE", `/api/bookings/${interest.id}`)).body.result, "released");
+  const st = (await call("GET", "/api/state")).body;
+  assert.equal(st.properties[0].bookings.filter(b => b.transactionId === rate.id).length, 0, "Zins und Tilgung beide weg");
+  assert.equal(st.bank.unassigned, 4, "Umsatz wieder offen");
+  server.close();
+});
+
+test("Objekt löschen: ausgeblendet, Umsätze frei, Regeln weg, keine neuen Zuordnungen mehr", async () => {
+  const { server, call } = await start();
+  await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"));
+  const p1 = (await call("GET", "/api/state")).body.properties[0];
+  const tx = (await call("GET", "/api/transactions")).body.find(t => t.purpose.includes("Januar"));
+  await call("POST", `/api/transactions/${tx.id}/assign`, { propertyId: p1.id, category: "rent", rule: { field: "name", pattern: "Mieter A." } });
+  assert.equal((await call("GET", "/api/rules")).body.length, 1);
+  assert.equal((await call("DELETE", `/api/properties/${p1.id}`)).status, 200);
+  const st = (await call("GET", "/api/state")).body;
+  assert.equal(st.properties.length, 2);
+  assert.equal(st.bank.unassigned, 4);
+  assert.equal((await call("GET", "/api/rules")).body.length, 0);
+  assert.equal((await call("POST", `/api/transactions/${tx.id}/assign`, { propertyId: p1.id, category: "rent" })).status, 404);
+  assert.equal((await call("DELETE", `/api/properties/${p1.id}`)).status, 404);
+  server.close();
+});

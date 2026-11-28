@@ -35,7 +35,7 @@ function ruleMatches(rule, tx) {
 }
 
 function checkTarget(db, propertyId, category) {
-  if (!db.prepare("SELECT 1 FROM properties WHERE id = ?").get(propertyId)) throw err("Objekt nicht gefunden", 404);
+  if (!db.prepare("SELECT 1 FROM properties WHERE id = ? AND deleted_at IS NULL").get(propertyId)) throw err("Objekt nicht gefunden", 404);
   if (!store.CATEGORIES.includes(category)) throw err("Unbekannte Kategorie");
 }
 
@@ -82,7 +82,7 @@ function restoreTransaction(db, txId, user) {
 
 // Falsche Zuordnung lösen – nur solange die Buchung noch offen ist
 function unassignBooking(db, bookingId, user) {
-  const b = db.prepare("SELECT * FROM bookings WHERE id = ?").get(bookingId);
+  const b = db.prepare("SELECT * FROM bookings WHERE id = ? AND deleted_at IS NULL").get(bookingId);
   if (!b) throw err("Buchung nicht gefunden", 404);
   if (!b.transaction_id) throw err("Diese Buchung stammt nicht aus einem Kontoauszug.");
   if (b.status !== "open") throw err("Bestätigte Buchungen können nicht mehr gelöst werden.");

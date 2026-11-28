@@ -81,6 +81,9 @@ function open(dbPath) {
   // Nachrüsten älterer Datenbanken
   const cols = db.prepare("PRAGMA table_info(bookings)").all().map(c => c.name);
   if (!cols.includes("transaction_id")) db.exec("ALTER TABLE bookings ADD COLUMN transaction_id TEXT");
+  if (!cols.includes("deleted_at")) db.exec("ALTER TABLE bookings ADD COLUMN deleted_at TEXT");
+  const pcols = db.prepare("PRAGMA table_info(properties)").all().map(c => c.name);
+  if (!pcols.includes("deleted_at")) db.exec("ALTER TABLE properties ADD COLUMN deleted_at TEXT");
   require("./auth").init(db);
   require("./bank-import").init(db);
   require("./assign").init(db);
@@ -190,7 +193,7 @@ function addBooking(db, propertyId, b, source) {
 // opts.interest: bei Darlehensraten (loan_rate) der Zinsanteil in Cent (positiv). Die Rate wird dann in
 // eine Zins-Buchung (absetzbar) und eine Tilgungs-Buchung (nicht absetzbar) aufgeteilt.
 function confirmBooking(db, bookingId, opts = {}) {
-  const b = db.prepare("SELECT * FROM bookings WHERE id = ?").get(bookingId);
+  const b = db.prepare("SELECT * FROM bookings WHERE id = ? AND deleted_at IS NULL").get(bookingId);
   if (!b) { const e = new Error("Buchung nicht gefunden"); e.status = 404; throw e; }
   if (b.status === "confirmed") return false;
   if (b.category === "loan_rate") {
@@ -230,8 +233,8 @@ function confirmBooking(db, bookingId, opts = {}) {
 function getState(db) {
   const taxYear = Number(db.prepare("SELECT value FROM settings WHERE key = 'taxYear'").get().value);
   const loans = db.prepare("SELECT * FROM loans").all();
-  const bookings = db.prepare("SELECT * FROM bookings ORDER BY date, created_at").all();
-  const properties = db.prepare("SELECT * FROM properties ORDER BY created_at, rowid").all().map(r => ({
+  const bookings = db.prepare("SELECT * FROM bookings WHERE deleted_at IS NULL ORDER BY date, created_at").all();
+  const properties = db.prepare("SELECT * FROM properties WHERE deleted_at IS NULL ORDER BY created_at, rowid").all().map(r => ({
     id: r.id, name: r.name, street: r.street, zip: r.zip, city: r.city,
     kind: r.kind, ownership: r.ownership, ownershipShare: r.ownership_share,
     acquisition: r.acquisition, buildingAge: r.building_age, usage: r.usage,

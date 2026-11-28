@@ -1,6 +1,6 @@
 # Status Immobilien-App
 
-Stand: 28.11.2026 (Etappe 2 fertig)
+Stand: 28.11.2026 (Etappe 2 fertig + Bearbeiten/Löschen)
 
 ## Etappe 1: Prototyp mit Beispieldaten
 
@@ -42,8 +42,14 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 - Code liegt im Ordner `immobilien-app/` im Repo `jos-und-ju` (Branch `claude/sleepy-dirac-hjr2nn`) – so entschieden.
 - Handy-Test über einen privaten claude.ai-Link.
 
+## Nachtrag: Bearbeiten, Löschen, Buchungen von Hand (auf Wunsch)
+- Objekt bearbeiten: Assistent startet bei der Zusammenfassung, „Ändern“ je Antwort, danach zurück zur Zusammenfassung. Ändert sich die Erwerbsart oder die Quelle des Grundstücksanteils, werden die abhängigen Fragen neu gestellt. Weitere Darlehen (ab dem 2.) bleiben erhalten.
+- Objekt löschen: wird ausgeblendet (`deleted_at`), Buchungen ebenso, zugeordnete Kontoumsätze gehen zurück zu „nicht zugeordnet“, Regeln des Objekts werden gelöscht.
+- Buchung von Hand (Kachel „Buchung eintragen“): Art, Betrag, Datum, **Bezahlt per Bar oder Überweisung**, Von/An, Beschreibung. Gilt sofort als bestätigt. Herkunft „Von Hand (bar)“ bzw. „Von Hand (Überweisung)“ – Barzahlungen fehlen später beim Abgleich mit dem Kontoauszug nicht fälschlich.
+- Buchung bearbeiten/löschen: Bei Buchungen aus dem Kontoauszug sind Datum und Betrag gesperrt; Löschen gibt den Umsatz wieder frei (bei aufgeteilter Rate Zins + Tilgung zusammen).
+- Alles mit altem und neuem Wert im Protokoll (`audit_log`). Fehler im Formular löschen die Eingaben nicht.
+
 ## Bekannte Grenzen (Etappe 2)
-- Objekte können noch nicht bearbeitet oder gelöscht werden, Buchungen nicht von Hand angelegt werden (nur über Import/Zuordnung). Kommt bei Bedarf.
 - Sicherheitshinweis: Wer Schreibrechte am Repo `jos-und-ju` hat, kann den Code ändern, der auf dem Server läuft. Updates nur nach Durchsicht einspielen.
 
 ## Noch offen (Nutzer entscheidet, nicht selbst festlegen)
