@@ -179,6 +179,16 @@
       <p class="lead">Tippen Sie auf ein Haus, um Einnahmen und Ausgaben zu sehen.</p>
       <div class="house-grid">
         ${cards}
+        ${(() => {
+          const c = window.Checks.computeChecks(state, window.Afa);
+          const red = c.filter(x => x.level === "red").length;
+          return `<a class="house-card add check-card" href="#pruefliste">
+            <span class="add-plus" aria-hidden="true">✓</span>
+            <p class="house-name">Prüfliste</p>
+            <p class="house-addr">${c.length ? `${c.length} ${c.length === 1 ? "Hinweis" : "Hinweise"}` : "Alles in Ordnung"}</p>
+            ${red ? `<span class="house-open red">${red} bitte korrigieren</span>` : ""}
+          </a>`;
+        })()}
         ${API ? `<a class="house-card add" href="#import">
           <span class="add-plus" aria-hidden="true">⇩</span>
           <p class="house-name">Kontoauszug importieren</p>
@@ -527,6 +537,27 @@
     route();
   }
 
+  // ---------- Prüfliste ----------
+  function viewChecks() {
+    const items = window.Checks.computeChecks(state, window.Afa);
+    const block = (level, title) => {
+      const list = items.filter(i => i.level === level);
+      if (!list.length) return "";
+      return `<section class="group">
+        <h2><span>${title}</span><span class="group-sum">${list.length}</span></h2>
+        <ul class="check-items">${list.map(i => `<li class="check-item ${level}">
+          <a href="${esc(i.href)}"><strong>${esc(i.title)}</strong><span>${esc(i.detail)}</span></a>
+        </li>`).join("")}</ul>
+      </section>`;
+    };
+    return `${backLink("#start", "Zur Übersicht")}
+      <h1>Prüfliste ${esc(state.taxYear)}</h1>
+      <p class="lead">Alles, was vor der Anlage V noch angesehen werden sollte. Tippen führt direkt zur Stelle.</p>
+      ${items.length ? block("red", "Bitte korrigieren") + block("yellow", "Bitte prüfen")
+        : `<p class="all-done">✓ Keine Auffälligkeiten gefunden.</p>`}
+      <p class="hint">Die Prüfliste ersetzt keine Kontrolle durch einen Steuerberater.</p>`;
+  }
+
   function viewNotFound() {
     return `<h1>Seite nicht gefunden</h1><p><a class="btn" href="#start">Zur Übersicht</a></p>`;
   }
@@ -661,6 +692,7 @@
     else if (loadError) html = `<p class="wiz-error" role="alert">${esc(loadError)}</p><button class="btn" data-action="retry">Erneut versuchen</button>`;
     else if (!h || h === "start") html = viewHome();
     else if (h === "neu") html = viewSetup();
+    else if (h === "pruefliste") html = viewChecks();
     else if (h === "import" && API) html = viewImport();
     else if (h === "regeln" && API) html = viewRules();
     else if (h.startsWith("umsatz-") && API) html = viewTx(h.slice(7));

@@ -310,3 +310,45 @@ test("Ignorieren, zurückholen, Regeln löschen, widersprüchliche Regeln", asyn
   assert.equal((await call("POST", `/api/transactions/${jan.id}/assign`, { propertyId: "gibtsnicht", category: "rent" })).status, 400);
   server.close();
 });
+
+// ---------- Prüfliste ----------
+const { computeChecks } = require("../../prototype/checks.js");
+const Afa = require("../../prototype/afa.js");
+
+test("Prüfliste findet offene Buchungen, Doppelbuchungen, falsches Vorzeichen, Ausreißer, fehlende AfA-Daten", () => {
+  const p = {
+    id: "p1", name: "Haus", ownershipShare: 100, acquisition: "inheritance", usage: "rented",
+    afa: { purchaseDate: "2020-01-01", purchasePrice: 0, buildYear: 1950, landSharePercent: 20, landShareSource: "estimate" },
+    loans: [{ bank: "B", number: "1" }],
+    bookings: [
+      { id: "a", date: "2025-01-02", amount: 50000, category: "rent", counterparty: "Mieter", text: "Miete", status: "confirmed" },
+      { id: "b", date: "2025-01-04", amount: 50000, category: "rent", counterparty: "Mieter ", text: "Miete", status: "confirmed" },
+      { id: "c", date: "2025-02-02", amount: 50000, category: "rent", counterparty: "Mieter", text: "Miete", status: "confirmed" },
+      { id: "d", date: "2025-03-02", amount: 500000, category: "rent", counterparty: "Mieter", text: "Miete?", status: "open" },
+      { id: "e", date: "2025-03-05", amount: 3000, category: "repairs", counterparty: "Handwerker", text: "Gutschrift", status: "confirmed" },
+      { id: "f", date: "2024-12-30", amount: -1000, category: "utilities", counterparty: "Stadtwerke", text: "Strom", status: "confirmed" }
+    ]
+  };
+  const items = computeChecks({ taxYear: 2025, properties: [p], bank: { unassigned: 2, conflicts: 1 } }, Afa);
+  const titles = items.map(i => i.level + ": " + i.title).join("\n");
+  for (const re of [/red: .*widersprüchlichen Regeln/, /yellow: 2 Kontoumsatz/, /yellow: Haus: 1 offene/, /red: Haus: Mögliche Doppelbuchung/,
+    /red: Haus: Vorzeichen passt nicht/, /yellow: Haus: Ungewöhnlich hoher Betrag/, /yellow: Haus: 1 Buchung\(en\) außerhalb 2025/,
+    /yellow: Haus: Darlehen ohne Zinsen/, /red: Haus: Angaben für die AfA fehlen/, /yellow: Haus: Grund-und-Boden-Anteil ist geschätzt/]) {
+    assert.match(titles, re);
+  }
+  assert.equal(items[0].level, "red", "Rot steht oben");
+  assert.equal(items.filter(i => /Doppelbuchung/.test(i.title)).length, 1, "a/b doppelt, c ist 4 Wochen später");
+});
+
+test("Prüfliste: aufgeteilte Darlehensrate gilt nicht als Doppelbuchung; saubere Daten → leer", () => {
+  const p = {
+    id: "p1", name: "Haus", ownershipShare: 100, acquisition: "purchase", usage: "rented",
+    afa: { purchaseDate: "2020-01-01", purchasePrice: 20000000, incidentalCosts: 0, buildYear: 1990, landSharePercent: 20, landShareSource: "contract" },
+    loans: [{ bank: "B", number: "1" }],
+    bookings: [
+      { id: "a", date: "2025-01-15", amount: -35000, category: "loan_interest", counterparty: "Bank", text: "Rate", status: "confirmed", transactionId: "t1" },
+      { id: "b", date: "2025-01-15", amount: -35000, category: "loan_repayment", counterparty: "Bank", text: "Rate", status: "confirmed", transactionId: "t1" }
+    ]
+  };
+  assert.deepEqual(computeChecks({ taxYear: 2025, properties: [p] }, Afa), []);
+});

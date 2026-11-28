@@ -1,6 +1,6 @@
 # Status Immobilien-App
 
-Stand: 28.11.2026 (Etappe 2, Schritte 1–4 fertig)
+Stand: 28.11.2026 (Etappe 2, Schritte 1–5 fertig)
 
 ## Etappe 1: Prototyp mit Beispieldaten
 
@@ -19,8 +19,8 @@ Stand: 28.11.2026 (Etappe 2, Schritte 1–4 fertig)
 | 2 | Login: Argon2id, Sperre nach 5 Fehlversuchen (15 Min.), IP-Bremse, Sitzungs-Cookie, Schutz gegen fremde Seiten, Benutzer per Konsole anlegen | ✅ fertig |
 | 3 | Sparkassen-Import: CSV-CAMT/MT940 und CAMT.053 mit Saldo-Prüfung, Doppelte-Erkennung, Original gespeichert, Import-Seite | ✅ fertig – **mit echter anonymisierter Datei noch gegenprüfen** |
 | 4 | Zuordnen von Umsätzen (Haus + Art), Regeln (IBAN / Name / Zweck, Eingang/Ausgang), automatische Anwendung beim Import, widersprüchliche Regeln → keine Automatik, Ignorieren/Zurückholen, Zuordnung lösen (nur solange offen), Darlehensrate beim Bestätigen in Zins + Tilgung aufteilen | ✅ fertig |
-| 5 | Prüfliste | ⏳ als Nächstes |
-| 6 | Anleitung Server (Hetzner) + Domain + Caddy + Backup, dann erst echte Daten | offen |
+| 5 | Prüfliste (`prototype/checks.js`, läuft im Browser und in Tests): widersprüchliche Regeln, nicht zugeordnete Umsätze, offene Buchungen/Raten, Vorzeichen falsch, mögliche Doppelbuchung (±5 Tage), Ausreißer (>3× Median), Buchungen außerhalb des Jahres, Darlehen ohne Zinsen, fehlende/geschätzte AfA-Daten | ✅ fertig |
+| 6 | Anleitung Server (Hetzner) + Domain + Caddy + Backup, dann erst echte Daten | ⏳ als Nächstes |
 
 Die Oberfläche läuft in zwei Betriebsarten: über den Server (`config.js` vom Server: `IMMO_API = true`, Daten in SQLite) oder als Prototyp-Link (`prototype/config.js`: Daten im Browser).
 
@@ -50,12 +50,12 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 
 ## Grobe Planung bis zur fertigen Website (Schätzung)
 - Etappe 1: 4 Schritte – alle fertig
-- Etappe 2: 6 Schritte (1–4 fertig) (Server + Datenbank, Login, CSV/CAMT-Import, Zuordnungsregeln, Prüfliste, Umzug auf EU-Server)
+- Etappe 2: 6 Schritte (1–5 fertig) (Server + Datenbank, Login, CSV/CAMT-Import, Zuordnungsregeln, Prüfliste, Umzug auf EU-Server)
 - Etappe 3: ca. 5 Schritte (Beleg-Upload, KI-Auslesung, Prüfansicht mit Rechenproben, Abgleich mit Kontoauszug, Anlage V als PDF)
 - Etappe 4: offen, erst nach Steuer- und Sicherheitsprüfung
 
 ## Als Nächstes
-Etappe 2, Schritt 5: Prüfliste. Offene Punkte:
+Etappe 2, Schritt 6: Server-Anleitung. Offene Punkte:
 - anonymisierte Sparkassen-Beispieldatei (CSV-CAMT)
 - Steuerjahr: entschieden 2025
 - Technik für den Server: entschieden (siehe ENTSCHEIDUNGEN.md)

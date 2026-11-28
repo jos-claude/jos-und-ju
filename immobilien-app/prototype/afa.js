@@ -55,5 +55,7 @@
     };
   }
 
-  window.Afa = { calc, rateFor };
+  const api = { calc, rateFor };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else window.Afa = api;
 })();
