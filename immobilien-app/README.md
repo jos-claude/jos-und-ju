@@ -6,7 +6,10 @@ Web-App für PC und Handy: Einnahmen und Ausgaben vermieteter Objekte erfassen u
 
 - **Anforderungen:** `startnachricht-bau-chat.md` (ausführlich) und `startprompt-neuer-chat.md`
 - **Stand und nächste Schritte:** `STATUS.md`
-- **Prototyp (Etappe 1):** `prototype/` – reine Browser-App, nur Beispieldaten.
+- **Oberfläche:** `prototype/` – läuft als Prototyp (Daten im Browser) oder über den Server.
+- **Server (Etappe 2):** `server/` – Login, Datenbank, Sparkassen-Import, Zuordnung. Siehe `server/README.md`.
+- **Eigenen Server einrichten:** `ANLEITUNG-SERVER.md` (Docker + Caddy/HTTPS + Backup)
+- **Entscheidungen:** `ENTSCHEIDUNGEN.md`
 
 ## Prototyp lokal öffnen
 `prototype/index.html` im Browser öffnen (Doppelklick genügt). Kein Server, keine Installation.

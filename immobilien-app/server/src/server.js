@@ -25,7 +25,7 @@ function createApp(db, opts = {}) {
   const secureCookies = opts.secureCookies !== false;
   const app = express();
   app.disable("x-powered-by");
-  if (opts.trustProxy) app.set("trust proxy", "loopback"); // hinter Caddy auf demselben Server
+  if (opts.trustProxy) app.set("trust proxy", opts.trustProxy); // Caddy sitzt davor
 
   app.use((req, res, next) => {
     res.set({
@@ -168,10 +168,14 @@ if (require.main === module) {
   const db = store.open(config.dbPath);
   if (process.argv.includes("--seed")) require("./seed").seed(db);
   if (!db.prepare("SELECT COUNT(*) AS n FROM users").get().n) {
-    console.log("Hinweis: Es gibt noch keinen Benutzer. Anlegen mit: npm run user -- anlegen <name>");
+    console.log("Hinweis: Es gibt noch keinen Benutzer. Anlegen mit: npm run user -- anlegen <name>  (mit Docker: docker compose exec app node src/user.js anlegen <name>)");
   }
-  createApp(db, { originalsDir: config.originalsDir, secureCookies: config.secureCookies, trustProxy: true })
+  const server = createApp(db, { originalsDir: config.originalsDir, secureCookies: config.secureCookies, trustProxy: config.trustProxy })
     .listen(config.port, config.host, () => {
       console.log(`Immobilien-App läuft auf http://${config.host}:${config.port}`);
     });
+  // Sauber beenden (docker stop / Neustart): offene Anfragen fertig, Datenbank schließen
+  const shutdown = () => { server.close(() => { db.close(); process.exit(0); }); setTimeout(() => process.exit(0), 5000).unref(); };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }

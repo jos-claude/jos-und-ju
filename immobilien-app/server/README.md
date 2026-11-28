@@ -16,6 +16,9 @@ Dann im Browser: http://127.0.0.1:3000
 
 Passwort ändern (meldet alle Geräte ab): `npm run user -- passwort anna`
 
+## Betrieb auf dem eigenen Server
+Siehe `../ANLEITUNG-SERVER.md` (Docker, Caddy für HTTPS, Backup per `node src/backup.js`).
+
 ## Tests
 ```bash
 npm test

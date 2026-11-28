@@ -1,0 +1,34 @@
+# Betrieb auf dem eigenen Server: App + Caddy (HTTPS mit automatischem Zertifikat).
+# Start:  docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      # Caddy sitzt im Docker-Netz davor; so sieht die App die echte Adresse der Besucher
+      TRUST_PROXY: uniquelocal
+    volumes:
+      - ./daten:/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2.8.4
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Bitte DOMAIN in der Datei .env eintragen}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

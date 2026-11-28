@@ -1,6 +1,6 @@
 # Status Immobilien-App
 
-Stand: 28.11.2026 (Etappe 2, Schritte 1–5 fertig)
+Stand: 28.11.2026 (Etappe 2 fertig)
 
 ## Etappe 1: Prototyp mit Beispieldaten
 
@@ -20,7 +20,7 @@ Stand: 28.11.2026 (Etappe 2, Schritte 1–5 fertig)
 | 3 | Sparkassen-Import: CSV-CAMT/MT940 und CAMT.053 mit Saldo-Prüfung, Doppelte-Erkennung, Original gespeichert, Import-Seite | ✅ fertig – **mit echter anonymisierter Datei noch gegenprüfen** |
 | 4 | Zuordnen von Umsätzen (Haus + Art), Regeln (IBAN / Name / Zweck, Eingang/Ausgang), automatische Anwendung beim Import, widersprüchliche Regeln → keine Automatik, Ignorieren/Zurückholen, Zuordnung lösen (nur solange offen), Darlehensrate beim Bestätigen in Zins + Tilgung aufteilen | ✅ fertig |
 | 5 | Prüfliste (`prototype/checks.js`, läuft im Browser und in Tests): widersprüchliche Regeln, nicht zugeordnete Umsätze, offene Buchungen/Raten, Vorzeichen falsch, mögliche Doppelbuchung (±5 Tage), Ausreißer (>3× Median), Buchungen außerhalb des Jahres, Darlehen ohne Zinsen, fehlende/geschätzte AfA-Daten | ✅ fertig |
-| 6 | Anleitung Server (Hetzner) + Domain + Caddy + Backup, dann erst echte Daten | ⏳ als Nächstes |
+| 6 | Betrieb: `Dockerfile`, `docker-compose.yml` (App + Caddy/HTTPS), Backup-Skript (geprüfte DB-Kopie, 30 Tage, Originale), `ANLEITUNG-SERVER.md` Schritt für Schritt | ✅ fertig – lokal mit Docker getestet (HTTPS, Umleitung, Login, Secure-Cookie, Backup, Neustart). Auf echtem Hetzner-Server noch nicht ausprobiert. |
 
 Die Oberfläche läuft in zwei Betriebsarten: über den Server (`config.js` vom Server: `IMMO_API = true`, Daten in SQLite) oder als Prototyp-Link (`prototype/config.js`: Daten im Browser).
 
@@ -42,6 +42,10 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 - Code liegt im Ordner `immobilien-app/` im Repo `jos-und-ju` (Branch `claude/sleepy-dirac-hjr2nn`) – so entschieden.
 - Handy-Test über einen privaten claude.ai-Link.
 
+## Bekannte Grenzen (Etappe 2)
+- Objekte können noch nicht bearbeitet oder gelöscht werden, Buchungen nicht von Hand angelegt werden (nur über Import/Zuordnung). Kommt bei Bedarf.
+- Sicherheitshinweis: Wer Schreibrechte am Repo `jos-und-ju` hat, kann den Code ändern, der auf dem Server läuft. Updates nur nach Durchsicht einspielen.
+
 ## Noch offen (Nutzer entscheidet, nicht selbst festlegen)
 - PDF-Kontoauszug mit KI als Zusatzoption (Vorschlag: ja, mit Saldo-Prüfung)
 - KI-Anbieter für Belege: OpenAI oder Anthropic (Vorschlag: austauschbar)
@@ -50,12 +54,17 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 
 ## Grobe Planung bis zur fertigen Website (Schätzung)
 - Etappe 1: 4 Schritte – alle fertig
-- Etappe 2: 6 Schritte (1–5 fertig) (Server + Datenbank, Login, CSV/CAMT-Import, Zuordnungsregeln, Prüfliste, Umzug auf EU-Server)
+- Etappe 2: 6 Schritte – alle fertig (Server + Datenbank, Login, CSV/CAMT-Import, Zuordnungsregeln, Prüfliste, Umzug auf EU-Server)
 - Etappe 3: ca. 5 Schritte (Beleg-Upload, KI-Auslesung, Prüfansicht mit Rechenproben, Abgleich mit Kontoauszug, Anlage V als PDF)
 - Etappe 4: offen, erst nach Steuer- und Sicherheitsprüfung
 
 ## Als Nächstes
-Etappe 2, Schritt 6: Server-Anleitung. Offene Punkte:
+Etappe 2 ist gebaut. Nächste Schritte:
+1. Nutzer richtet den Server nach `ANLEITUNG-SERVER.md` ein (Verträge/Zahlung selbst).
+2. Import mit echter, anonymisierter Sparkassen-Datei gegenprüfen.
+3. Danach Etappe 3 (Beleg-Scan mit KI, Anlage V als PDF) – vorher KI-Anbieter entscheiden.
+
+Offene Punkte:
 - anonymisierte Sparkassen-Beispieldatei (CSV-CAMT)
 - Steuerjahr: entschieden 2025
 - Technik für den Server: entschieden (siehe ENTSCHEIDUNGEN.md)

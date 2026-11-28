@@ -38,7 +38,7 @@ async function getDummyHash() { return dummyHash || (dummyHash = await argon2.ha
 
 async function addUser(db, username, password) {
   username = String(username || "").trim();
-  if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) throw new Error("Benutzername: 3 bis 40 Zeichen, nur Buchstaben, Ziffern, Punkt, Strich");
+  if (!/^[A-Za-z0-9._-]{2,40}$/.test(username)) throw new Error("Benutzername: 2 bis 40 Zeichen, nur Buchstaben, Ziffern, Punkt, Strich");
   if (String(password || "").length < MIN_PASSWORD_LENGTH) throw new Error(`Passwort muss mindestens ${MIN_PASSWORD_LENGTH} Zeichen haben`);
   const hash = await argon2.hash(password, { type: argon2.argon2id });
   db.prepare("INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)")
