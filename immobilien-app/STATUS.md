@@ -46,4 +46,5 @@ Etappe 1 vom Nutzer durchklicken lassen und Rückmeldungen einbauen. Danach Etap
 - eigenes privates Repo: entschieden ja – Nutzer legt es an
 - anonymisierte Sparkassen-Beispieldatei (CSV-CAMT)
 - Steuerjahr: entschieden 2025
-- Technik für den Server (Vorschlag folgt zu Beginn von Etappe 2)
+- Technik für den Server: entschieden (siehe ENTSCHEIDUNGEN.md)
+- Repo `jos-claude/Tatta` muss der Nutzer noch anlegen und für die Claude-App freigeben
