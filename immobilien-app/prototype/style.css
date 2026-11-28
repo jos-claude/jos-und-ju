@@ -170,8 +170,48 @@ h1 { font-size: 1.6rem; margin: 0 0 8px; }
 .reset-box { margin-top: 40px; text-align: center; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 @media (max-width: 480px) {
+  .figure { flex-direction: row; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 12px 14px; }
+  .figure-value { font-size: 1.25rem; }
+  .figures { gap: 10px; }
   .facts { grid-template-columns: 1fr; gap: 0; }
   .facts dd { margin-bottom: 8px; }
 }
+
+/* AfA */
+.afa-box { margin-top: 24px; background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+.afa-box h2 { font-size: 1.1rem; margin: 0 0 12px; }
+.calc { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 8px 16px; margin: 0 0 12px; }
+.calc dt { color: var(--muted); }
+.calc dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.calc dd.sum { font-weight: 700; }
+.calc dt:has(+ dd.sum) { font-weight: 700; color: var(--text); }
+.calc dd.calc-why { grid-column: 1 / -1; text-align: left; font-size: 0.75rem; color: var(--muted); margin-top: -6px; }
+.calc dd { white-space: nowrap; }
+.calc dd.calc-why { white-space: normal; }
+.check-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; font-size: 0.85rem; }
+
+/* Assistent */
+.wiz-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.link-btn { background: none; border: none; padding: 8px 0; font: inherit; font-size: 1rem; color: var(--primary); text-decoration: underline; cursor: pointer; }
+.wiz-progress { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 0.85rem; margin-bottom: 18px; }
+.wiz-bar { flex: 1; height: 10px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.wiz-bar span { display: block; height: 100%; background: var(--primary); }
+.wiz-help { color: var(--muted); margin: 0 0 22px; max-width: 40em; }
+.wiz-form { display: flex; flex-direction: column; gap: 6px; max-width: 32em; }
+.wiz-label { font-weight: 600; margin-top: 10px; }
+.wiz-input { font: inherit; font-size: 1.1rem; min-height: 56px; padding: 10px 14px; border: 2px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); width: 100%; }
+.wiz-input.short { max-width: 12em; }
+.wiz-input:focus { border-color: var(--primary); outline: none; }
+.wiz-error { background: var(--warn-bg); border: 2px solid var(--expense); border-radius: 10px; padding: 10px 14px; margin: 12px 0; }
+.wiz-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+.wiz-actions .btn[type=submit], .wiz-actions [data-action=wiz-save] { flex: 1; max-width: 20em; }
+.choices { display: grid; gap: 12px; max-width: 32em; }
+.choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; min-height: 64px; padding: 14px 18px; font: inherit; color: var(--text); background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.choice:hover { border-color: var(--primary); }
+.choice.selected { border-color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary); }
+.choice-label { font-size: 1.1rem; font-weight: 700; }
+.choice-sub { color: var(--muted); font-size: 0.85rem; }
+.summary dd { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.summary .link-btn { padding: 0; font-size: 0.85rem; flex: none; }
 
 .footnote { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 0 16px 24px; }

@@ -1,6 +1,6 @@
 # Status Immobilien-App
 
-Stand: 28.11.2026 (nach Schritt 2)
+Stand: 28.11.2026 (Etappe 1 fertig)
 
 ## Etappe 1: Prototyp mit Beispieldaten
 
@@ -8,7 +8,7 @@ Stand: 28.11.2026 (nach Schritt 2)
 |---|---|---|
 | 1 | Grundgerüst, Beispieldaten (3 erfundene Objekte), Startseite mit Haus-Symbolen | ✅ fertig |
 | 2 | Objektansicht: Summen, Einnahmen/Ausgaben nach Kategorie, offene Buchungen mit „Stimmt“ bestätigen (mit Protokoll), Objektdaten, Beispieldaten zurücksetzen | ✅ fertig |
-| 3 | Einrichtungs-Assistent (eine Frage pro Bildschirm) inkl. AfA-Abfrage und AfA-Berechnung („bitte prüfen“) | ⏳ als Nächstes |
+| 3 | Einrichtungs-Assistent (bis 18 Fragen, eine pro Bildschirm, Entwurf bleibt gespeichert), AfA-Berechnung mit sichtbarem Rechenweg und „bitte prüfen“-Hinweisen | ✅ fertig |
 | 4 | Online stellen zum Testen auf dem Handy (privater claude.ai-Link) | ✅ Startseite online, wird nach jedem Schritt aktualisiert |
 
 ## Link zum Testen
@@ -20,6 +20,8 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 - `prototype/`: HTML, CSS, JavaScript ohne Build und ohne Server.
 - Beträge in Cent als Ganzzahl. Buchungsstatus `confirmed` (bestätigt) oder `open` (offen).
 - Daten nur im Browser (localStorage), sonst Beispieldaten aus `sample-data.js`.
+- AfA (`afa.js`): linear nach § 7 Abs. 4 EStG, Satz nach Baujahr (vor 1925: 2,5 %, 1925–2022: 2 %, ab 2023: 3 %), monatsgenau im Anschaffungsjahr. Bemessung = (Kaufpreis + Nebenkosten) × (1 − Grundanteil). Nicht abgebildet: degressive AfA/Sonder-AfA, Restwert-Grenze, teilweise Eigennutzung, bereits abgeschriebene Jahre bei Erbe/Schenkung – jeweils als „bitte prüfen“ markiert.
+- Assistent (`wizard.js`): GmbH wird abgelehnt (nur Hinweis). Bei Erbe/Schenkung werden die Kosten des Vorbesitzers abgefragt.
 - Tilgung wird angezeigt, zählt aber nicht als absetzbare Ausgabe. Überschuss wird vorerst ohne AfA gezeigt.
 - Ab Etappe 2 kommen Server, Login und Datenbank dazu; die Oberfläche wird weiterverwendet.
 
@@ -34,7 +36,14 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 - Anonymisierte Beispieldatei für den Bank-Import (für Etappe 2)
 
 ## Grobe Planung bis zur fertigen Website (Schätzung)
-- Etappe 1: 4 Schritte (1, 2, 4 fertig; 3 offen)
+- Etappe 1: 4 Schritte – alle fertig
 - Etappe 2: ca. 6 Schritte (Server + Datenbank, Login, CSV/CAMT-Import, Zuordnungsregeln, Prüfliste, Umzug auf EU-Server)
 - Etappe 3: ca. 5 Schritte (Beleg-Upload, KI-Auslesung, Prüfansicht mit Rechenproben, Abgleich mit Kontoauszug, Anlage V als PDF)
 - Etappe 4: offen, erst nach Steuer- und Sicherheitsprüfung
+
+## Als Nächstes
+Etappe 1 vom Nutzer durchklicken lassen und Rückmeldungen einbauen. Danach Etappe 2 planen. Vorher klären:
+- eigenes privates Repo für den echten Betrieb?
+- Bank und anonymisierte Beispieldatei (CSV/CAMT)
+- Steuerjahr der ersten Auswertung
+- Technik für den Server (Vorschlag folgt zu Beginn von Etappe 2)

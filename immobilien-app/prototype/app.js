@@ -63,7 +63,7 @@
   function totals(p) {
     const confirmed = p.bookings.filter(b => b.status === "confirmed" && inYear(b));
     const income = sum(confirmed.filter(b => cat(b).type === "income"));
-    const expense = -sum(confirmed.filter(isDeductible));
+    const expense = -sum(confirmed.filter(isDeductible)) || 0;
     return { income, expense, result: income - expense };
   }
 
@@ -81,6 +81,36 @@
   }
 
   function backLink(href, text) { return `<a class="back" href="${href}">← ${text}</a>`; }
+
+  // ---------- AfA-Anzeige (Rechenweg sichtbar, Unsicheres gelb) ----------
+  function afaBox(p) {
+    const r = window.Afa.calc(p, state.taxYear);
+    const bought = p.acquisition === "purchase";
+    const row = (k, v, cls) => `<dt>${k}</dt><dd class="${cls || ""}">${v}</dd>`;
+    const missing = r.missing.length
+      ? `<p class="wiz-error">Für die AfA fehlt noch: ${r.missing.map(esc).join(", ")}.</p>` : "";
+    const checks = r.checks.length
+      ? `<ul class="check-list">${r.checks.map(c => `<li><span class="check-tag">bitte prüfen</span> ${esc(c)}</li>`).join("")}</ul>` : "";
+    return `<section class="afa-box">
+      <h2>Abschreibung (AfA) ${esc(state.taxYear)}</h2>
+      <dl class="calc">
+        ${row(bought ? "Kaufpreis + Nebenkosten" : "Kosten des Vorbesitzers", euro(r.cost))}
+        ${row(`− Grund und Boden (${esc(r.landShare)}&nbsp;%)`, euro(r.cost - r.basis))}
+        ${row("= Wert des Gebäudes", euro(r.basis), "sum")}
+        ${row("AfA-Satz", r.rate ? `${String(r.rate.percent).replace(".", ",")}&nbsp;%` : "–")}
+        ${r.rate ? `<dd class="calc-why">${esc(r.rate.reason)}</dd>` : ""}
+        ${row("AfA pro Jahr", euro(r.yearly))}
+        ${row(`AfA ${esc(state.taxYear)}${r.months < 12 ? ` (${r.months} Monate)` : ""}`, euro(r.thisYear), "sum")}
+        ${r.ownShare < 100 ? row(`Ihr Anteil (${esc(r.ownShare)}&nbsp;%)`, euro(r.thisYearOwn)) : ""}
+      </dl>
+      ${missing}${checks}
+    </section>`;
+  }
+
+  function wizardCtx() {
+    return { state, saveState, route, esc, euro, dateDe, LABELS, afaBox,
+             backLink: backLink("#start", "Zur Übersicht") };
+  }
 
   // ---------- Startseite ----------
   function viewHome() {
@@ -112,8 +142,10 @@
   // ---------- Objekt: Übersicht ----------
   function viewProperty(p) {
     const t = totals(p);
+    const r = window.Afa.calc(p, state.taxYear);
     const open = openCount(p);
     const id = esc(p.id);
+    const afaUnsure = r.checks.length > 0 || !r.complete;
     const shareNote = p.ownershipShare < 100
       ? `<p class="hint">Beträge für das ganze Objekt. Ihr Anteil: ${esc(p.ownershipShare)}&nbsp;%.</p>` : "";
     return `${backLink("#start", "Zur Übersicht")}
@@ -123,9 +155,10 @@
       <div class="figures">
         <div class="figure"><span class="figure-label">Einnahmen</span><span class="figure-value income">${euro(t.income)}</span></div>
         <div class="figure"><span class="figure-label">Ausgaben (absetzbar)</span><span class="figure-value expense">${euro(t.expense)}</span></div>
-        <div class="figure"><span class="figure-label">Überschuss ohne AfA</span><span class="figure-value">${euro(t.result)}</span></div>
+        <div class="figure"><span class="figure-label">Abschreibung (AfA)${afaUnsure ? ` <span class="check-tag">bitte prüfen</span>` : ""}</span><span class="figure-value expense">${r.complete ? euro(r.thisYear) : "fehlt"}</span></div>
+        <div class="figure"><span class="figure-label">Ergebnis nach AfA</span><span class="figure-value">${euro(t.result - (r.complete ? r.thisYear : 0))}</span></div>
       </div>
-      <p class="hint">Es zählen nur bestätigte Buchungen. Die Abschreibung (AfA) kommt mit dem Assistenten dazu.</p>
+      <p class="hint">Es zählen nur bestätigte Buchungen. Rechenweg der AfA unter „Objektdaten“.</p>
       ${shareNote}
 
       ${open ? `<a class="open-banner" href="#objekt-${id}-offen">
@@ -228,14 +261,10 @@
         ${row("Grund und Boden", `${esc(a.landSharePercent)}&nbsp;% (Quelle: ${esc(LABELS.landShareSource[a.landShareSource])})${landCheck}`)}
         ${row("Darlehen", loans)}
       </dl>
-      <p class="hint">Die AfA-Berechnung kommt mit dem Einrichtungs-Assistenten (nächster Schritt).</p>`;
+      ${afaBox(p)}`;
   }
 
-  function viewSetup() {
-    return `${backLink("#start", "Zur Übersicht")}
-      <h1>Objekt hinzufügen</h1>
-      <p>Der Einrichtungs-Assistent folgt im nächsten Schritt.</p>`;
-  }
+  function viewSetup() { return window.Wizard.view(wizardCtx()); }
 
   function viewNotFound() {
     return `<h1>Seite nicht gefunden</h1><p><a class="btn" href="#start">Zur Übersicht</a></p>`;
@@ -246,6 +275,7 @@
     const el = e.target.closest("[data-action]");
     if (!el) return;
     const action = el.dataset.action;
+    if (action.startsWith("wiz-")) { window.Wizard.onAction(el, wizardCtx()); return; }
     if (action === "confirm") {
       for (const p of state.properties) {
         const b = p.bookings.find(x => x.id === el.dataset.id);
@@ -270,11 +300,18 @@
         </div>`;
     } else if (action === "reset") {
       state = freshSample(); state.log = [];
+      window.Wizard.reset();
       try { localStorage.removeItem(STORAGE_KEY); } catch (err) { /* ignorieren */ }
       route();
     } else if (action === "cancel-reset") {
       route();
     }
+  });
+
+  app.addEventListener("submit", e => {
+    if (e.target.id !== "wiz-form") return;
+    e.preventDefault();
+    window.Wizard.onSubmit(e.target, wizardCtx());
   });
 
   // ---------- Router ----------
