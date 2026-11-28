@@ -44,8 +44,35 @@
   function saveState() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignorieren */ }
   }
-  let state = loadState();
+  // Zwei Betriebsarten: Server (window.IMMO_API, Daten in der Datenbank) oder Prototyp (Browser-Speicher)
+  const API = !!window.IMMO_API;
+  let loading = API;
+  let loadError = "";
+  let state = API ? { taxYear: 2025, properties: [], log: [] } : loadState();
   if (!state.log) state.log = [];
+
+  async function api(method, url, body) {
+    const res = await fetch(url, {
+      method, headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined, credentials: "same-origin"
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`);
+    return data;
+  }
+  async function reload() {
+    try { state = await api("GET", "/api/state"); loadError = ""; }
+    catch (e) { loadError = "Die Daten konnten nicht geladen werden: " + e.message; }
+    loading = false;
+    route();
+  }
+  // Neues Objekt speichern; gibt die ID zurück
+  async function addProperty(p) {
+    if (API) { const r = await api("POST", "/api/properties", p); await reload(); return r.id; }
+    state.properties.push(p);
+    saveState();
+    return p.id;
+  }
 
   // ---------- Hilfen ----------
   function esc(s) {
@@ -108,7 +135,7 @@
   }
 
   function wizardCtx() {
-    return { state, saveState, route, esc, euro, dateDe, LABELS, afaBox,
+    return { state, addProperty, route, esc, euro, dateDe, LABELS, afaBox,
              backLink: backLink("#start", "Zur Übersicht") };
   }
 
@@ -134,9 +161,9 @@
           <p class="house-addr">Der Assistent fragt Schritt für Schritt.</p>
         </a>
       </div>
-      <div class="reset-box">
+      ${API ? "" : `<div class="reset-box">
         <button class="btn secondary" data-action="ask-reset">Beispieldaten zurücksetzen</button>
-      </div>`;
+      </div>`}`;
   }
 
   // ---------- Objekt: Übersicht ----------
@@ -230,7 +257,7 @@
         <button class="btn" data-action="confirm" data-id="${esc(b.id)}">✓ Stimmt</button>
       </li>`;
     }).join("");
-    const log = state.log.filter(e => e.propertyId === p.id).slice(-5).reverse();
+    const log = state.log.filter(e => e.propertyId === p.id && e.action === "confirmed").slice(-5).reverse();
     return `${backLink(`#objekt-${esc(p.id)}`, esc(p.name))}
       <h1>Offene Buchungen</h1>
       <p class="lead">Bitte jede Buchung prüfen. Erst nach „Stimmt“ zählt sie in den Summen.</p>
@@ -276,7 +303,12 @@
     if (!el) return;
     const action = el.dataset.action;
     if (action.startsWith("wiz-")) { window.Wizard.onAction(el, wizardCtx()); return; }
-    if (action === "confirm") {
+    if (action === "confirm" && API) {
+      el.disabled = true;
+      api("POST", `/api/bookings/${encodeURIComponent(el.dataset.id)}/confirm`)
+        .then(reload)
+        .catch(err => { el.disabled = false; alert_(err.message); });
+    } else if (action === "confirm") {
       for (const p of state.properties) {
         const b = p.bookings.find(x => x.id === el.dataset.id);
         if (b && b.status === "open") {
@@ -303,6 +335,8 @@
       window.Wizard.reset();
       try { localStorage.removeItem(STORAGE_KEY); } catch (err) { /* ignorieren */ }
       route();
+    } else if (action === "retry") {
+      loading = true; route(); reload();
     } else if (action === "cancel-reset") {
       route();
     }
@@ -314,12 +348,22 @@
     window.Wizard.onSubmit(e.target, wizardCtx());
   });
 
+  // Fehlermeldung oben im Inhalt anzeigen (alert() ist im Prototyp-Link gesperrt)
+  function alert_(msg) {
+    const box = document.createElement("p");
+    box.className = "wiz-error"; box.setAttribute("role", "alert"); box.textContent = msg;
+    app.prepend(box);
+    window.scrollTo(0, 0);
+  }
+
   // ---------- Router ----------
   // Adressen: #start, #neu, #objekt-<id>, #objekt-<id>-einnahmen|ausgaben|offen|daten
   function route() {
     const h = location.hash.replace(/^#/, "");
     let html;
-    if (!h || h === "start") html = viewHome();
+    if (loading) html = `<p class="lead">Daten werden geladen …</p>`;
+    else if (loadError) html = `<p class="wiz-error" role="alert">${esc(loadError)}</p><button class="btn" data-action="retry">Erneut versuchen</button>`;
+    else if (!h || h === "start") html = viewHome();
     else if (h === "neu") html = viewSetup();
     else if (h.startsWith("objekt-")) {
       const [, id, sub] = h.split("-");
@@ -339,6 +383,7 @@
 
   window.addEventListener("hashchange", route);
   route();
+  if (API) reload();
 
-  window.ImmoApp = { get state() { return state; }, saveState, route, CATEGORIES, LABELS, euro, dateDe };
+  window.ImmoApp = { get state() { return state; }, route, CATEGORIES, LABELS, euro, dateDe };
 })();

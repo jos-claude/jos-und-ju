@@ -194,8 +194,10 @@ h1 { font-size: 1.6rem; margin: 0 0 8px; }
 .wiz-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .link-btn { background: none; border: none; padding: 8px 0; font: inherit; font-size: 1rem; color: var(--primary); text-decoration: underline; cursor: pointer; }
 .wiz-progress { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 0.85rem; margin-bottom: 18px; }
-.wiz-bar { flex: 1; height: 10px; border-radius: 999px; background: var(--border); overflow: hidden; }
-.wiz-bar span { display: block; height: 100%; background: var(--primary); }
+.wiz-bar { flex: 1; height: 10px; border: none; border-radius: 999px; background: var(--border); overflow: hidden; appearance: none; -webkit-appearance: none; }
+.wiz-bar::-webkit-progress-bar { background: var(--border); border-radius: 999px; }
+.wiz-bar::-webkit-progress-value { background: var(--primary); border-radius: 999px; }
+.wiz-bar::-moz-progress-bar { background: var(--primary); border-radius: 999px; }
 .wiz-help { color: var(--muted); margin: 0 0 22px; max-width: 40em; }
 .wiz-form { display: flex; flex-direction: column; gap: 6px; max-width: 32em; }
 .wiz-label { font-weight: 600; margin-top: 10px; }

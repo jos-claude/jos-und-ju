@@ -181,7 +181,7 @@
     const s = steps[draft.step];
     const n = draft.step + 1, total = steps.length;
     const progress = `<div class="wiz-progress" aria-label="Frage ${n} von ${total}">
-        <div class="wiz-bar"><span style="width:${Math.round(n / total * 100)}%"></span></div>
+        <progress class="wiz-bar" max="${total}" value="${n}"></progress>
         <span>Frage ${n} von ${total}</span></div>`;
     const back = draft.step > 0
       ? `<button type="button" class="btn secondary" data-action="wiz-back">← Zurück</button>` : "";
@@ -191,7 +191,7 @@
       <h1>${ctx.esc(val(s.title))}</h1>
       ${s.help ? `<p class="wiz-help">${ctx.esc(val(s.help))}</p>` : ""}`;
 
-    if (s.type === "summary") return head + summary(ctx) + `<div class="wiz-actions">${back}
+    if (s.type === "summary") return head + err + summary(ctx) + `<div class="wiz-actions">${back}
       <button type="button" class="btn" data-action="wiz-save">✓ Objekt speichern</button></div>`;
 
     if (s.type === "choice") {
@@ -301,12 +301,10 @@
       clearDraft(); error = ""; location.hash = "#start";
     } else if (a === "wiz-save") {
       const p = toProperty(draft.data);
-      ctx.state.properties.push(p);
-      ctx.state.log.push({ propertyId: p.id, action: "created", text: "Objekt angelegt", amount: 0,
-        when: new Date().toLocaleString("de-DE"), at: new Date().toISOString() });
-      ctx.saveState();
-      clearDraft();
-      location.hash = "#objekt-" + p.id;
+      el.disabled = true;
+      ctx.addProperty(p)
+        .then(id => { clearDraft(); error = ""; location.hash = "#objekt-" + id; })
+        .catch(err => { error = "Speichern fehlgeschlagen: " + err.message; el.disabled = false; ctx.route(); });
     }
   }
 

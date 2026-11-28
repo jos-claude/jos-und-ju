@@ -1,6 +1,6 @@
 # Status Immobilien-App
 
-Stand: 28.11.2026 (Etappe 1 fertig)
+Stand: 28.11.2026 (Etappe 2, Schritt 1 fertig)
 
 ## Etappe 1: Prototyp mit Beispieldaten
 
@@ -11,10 +11,23 @@ Stand: 28.11.2026 (Etappe 1 fertig)
 | 3 | Einrichtungs-Assistent (bis 18 Fragen, eine pro Bildschirm, Entwurf bleibt gespeichert), AfA-Berechnung mit sichtbarem Rechenweg und „bitte prüfen“-Hinweisen | ✅ fertig |
 | 4 | Online stellen zum Testen auf dem Handy (privater claude.ai-Link) | ✅ Startseite online, wird nach jedem Schritt aktualisiert |
 
+## Etappe 2: Echter Betrieb nur für uns
+
+| Schritt | Inhalt | Stand |
+|---|---|---|
+| 1 | Server-Grundgerüst (`server/`): Node.js, Express 5, SQLite, API, Protokoll aller Änderungen, Tests | ✅ fertig (nur lokal, noch ohne Login) |
+| 2 | Login: Passwort-Hash (Argon2), Sperre nach 5 Fehlversuchen, Sitzungs-Cookie | ⏳ als Nächstes |
+| 3 | Sparkassen-Import (CSV-CAMT, CAMT.053) – braucht anonymisierte Beispieldatei | offen |
+| 4 | Zuordnungsregeln (z. B. Mieter X → Haus Y) | offen |
+| 5 | Prüfliste | offen |
+| 6 | Anleitung Server (Hetzner) + Domain + Caddy + Backup, dann erst echte Daten | offen |
+
+Die Oberfläche läuft in zwei Betriebsarten: über den Server (`config.js` vom Server: `IMMO_API = true`, Daten in SQLite) oder als Prototyp-Link (`prototype/config.js`: Daten im Browser).
+
 ## Link zum Testen
 https://claude.ai/artifact/9KHMWGjhKZy7RYyu1GK7Cg (privat, nur für den Besitzer sichtbar)
 
-Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body>` und ohne die Meta-Zeilen für Zeichensatz und Viewport, plus `style.css`, `app.js` und `sample-data.js` als zusätzliche Dateien.
+Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body>` und ohne die Meta-Zeilen für Zeichensatz und Viewport, plus alle `.js`- und `.css`-Dateien aus `prototype/` als zusätzliche Dateien. Der Link zeigt immer den Prototyp-Modus (ohne Server).
 
 ## Technik (Etappe 1)
 - `prototype/`: HTML, CSS, JavaScript ohne Build und ohne Server.
@@ -26,7 +39,7 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 - Ab Etappe 2 kommen Server, Login und Datenbank dazu; die Oberfläche wird weiterverwendet.
 
 ## Annahmen (vom Nutzer nicht ausdrücklich bestätigt)
-- Code liegt im Ordner `immobilien-app/` im Repo `jos-und-ju` (Branch `claude/sleepy-dirac-hjr2nn`). Für den echten Betrieb ist ein eigenes, privates Repo sauberer.
+- Code liegt im Ordner `immobilien-app/` im Repo `jos-und-ju` (Branch `claude/sleepy-dirac-hjr2nn`) – so entschieden.
 - Handy-Test über einen privaten claude.ai-Link.
 
 ## Noch offen (Nutzer entscheidet, nicht selbst festlegen)
@@ -37,14 +50,13 @@ Zum Veröffentlichen: `index.html` ohne `<!doctype>`, `<html>`, `<head>`, `<body
 
 ## Grobe Planung bis zur fertigen Website (Schätzung)
 - Etappe 1: 4 Schritte – alle fertig
-- Etappe 2: ca. 6 Schritte (Server + Datenbank, Login, CSV/CAMT-Import, Zuordnungsregeln, Prüfliste, Umzug auf EU-Server)
+- Etappe 2: 6 Schritte (1 fertig) (Server + Datenbank, Login, CSV/CAMT-Import, Zuordnungsregeln, Prüfliste, Umzug auf EU-Server)
 - Etappe 3: ca. 5 Schritte (Beleg-Upload, KI-Auslesung, Prüfansicht mit Rechenproben, Abgleich mit Kontoauszug, Anlage V als PDF)
 - Etappe 4: offen, erst nach Steuer- und Sicherheitsprüfung
 
 ## Als Nächstes
-Etappe 1 vom Nutzer durchklicken lassen und Rückmeldungen einbauen. Danach Etappe 2 planen. Vorher klären:
-- eigenes privates Repo: entschieden ja – Nutzer legt es an
+Etappe 2, Schritt 2: Login. Offene Punkte:
 - anonymisierte Sparkassen-Beispieldatei (CSV-CAMT)
 - Steuerjahr: entschieden 2025
 - Technik für den Server: entschieden (siehe ENTSCHEIDUNGEN.md)
-- Repo `jos-claude/Tatta` muss der Nutzer noch anlegen und für die Claude-App freigeben
+- Repo: bleibt `jos-und-ju`, kein eigenes Repo (entschieden)
