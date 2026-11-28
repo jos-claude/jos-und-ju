@@ -226,4 +226,27 @@ h1 { font-size: 1.6rem; margin: 0 0 8px; }
 .import-result { background: var(--surface); border: 2px solid var(--income); border-radius: var(--radius); padding: 14px 18px; margin: 0 0 22px; }
 .import-result h2 { font-size: 1.1rem; margin: 0 0 10px; color: var(--income); }
 
+/* Zuordnung */
+.tx-link { color: var(--text); text-decoration: none; }
+.tx-link:hover .booking-text { text-decoration: underline; }
+.open-card.neutral { border-color: var(--border); margin-bottom: 20px; }
+.assign-form { display: flex; flex-direction: column; gap: 6px; max-width: 32em; }
+.assign-form fieldset { border: none; padding: 0; margin: 0 0 10px; }
+.assign-form legend { font-weight: 600; margin-bottom: 8px; }
+.choice.radio { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 12px; }
+.choice.radio input { width: 24px; height: 24px; flex: none; }
+.choice.radio .choice-sub { flex-basis: 100%; padding-left: 36px; }
+.choice.radio:has(input:checked) { border-color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary); }
+select.wiz-input { appearance: auto; }
+.check-line { display: flex; gap: 12px; align-items: flex-start; margin: 16px 0 4px; font-weight: 600; }
+.check-line input { width: 24px; height: 24px; flex: none; margin-top: 2px; }
+.rule-box { border-left: 4px solid var(--border); padding-left: 14px; }
+.assign-form .wiz-actions .btn { flex: 1 1 14em; max-width: none; }
+.assign-form:has(input[name=remember]:not(:checked)) .rule-box { display: none; }
+.flash { background: var(--surface); border: 2px solid var(--income); border-radius: 10px; padding: 10px 14px; margin: 12px 0; }
+.split-form { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.rules { list-style: none; padding: 0; margin: 0; }
+.rule { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.rule .booking-sub { display: block; }
+
 .footnote { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 0 16px 24px; }

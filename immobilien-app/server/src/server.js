@@ -7,6 +7,7 @@ const path = require("node:path");
 const store = require("./db");
 const auth = require("./auth");
 const bankImport = require("./bank-import");
+const assign = require("./assign");
 
 // Einfache Bremse gegen Passwort-Raten von einer Adresse aus (zusätzlich zur Sperre pro Benutzer)
 function ipLimiter(max, windowMs) {
@@ -93,15 +94,51 @@ function createApp(db, opts = {}) {
   });
 
   app.post("/api/bookings/:id/confirm", (req, res) => {
-    const changed = store.confirmBooking(db, req.params.id);
+    const interest = req.body && req.body.interest != null ? req.body.interest : undefined;
+    const changed = store.confirmBooking(db, req.params.id, { interest });
     res.json({ ok: true, changed });
+  });
+  app.post("/api/bookings/:id/unassign", (req, res) => {
+    assign.unassignBooking(db, req.params.id, req.user.username);
+    res.json({ ok: true });
+  });
+
+  // ---------- Zuordnung und Regeln ----------
+  // body: { propertyId, category, rule?: { field: 'iban'|'name'|'purpose', pattern, direction } }
+  app.post("/api/transactions/:id/assign", (req, res) => {
+    const { propertyId, category, rule } = req.body || {};
+    const user = req.user.username;
+    const result = db.transaction(() => {
+      const bookingId = assign.assignTransaction(db, req.params.id, propertyId, category, { user });
+      let ruleId = null, auto = { assigned: 0, conflicts: 0 };
+      if (rule) {
+        ruleId = assign.addRule(db, { ...rule, propertyId, category }, user);
+        auto = assign.applyRules(db, user);
+      }
+      return { bookingId, ruleId, autoAssigned: auto.assigned };
+    })();
+    res.status(201).json(result);
+  });
+  app.post("/api/transactions/:id/ignore", (req, res) => {
+    assign.ignoreTransaction(db, req.params.id, req.user.username);
+    res.json({ ok: true });
+  });
+  app.post("/api/transactions/:id/restore", (req, res) => {
+    assign.restoreTransaction(db, req.params.id, req.user.username);
+    res.json({ ok: true });
+  });
+  app.get("/api/rules", (req, res) => res.json(assign.listRules(db)));
+  app.delete("/api/rules/:id", (req, res) => {
+    assign.deleteRule(db, Number(req.params.id), req.user.username);
+    res.json({ ok: true });
   });
 
   // ---------- Kontoauszug-Import ----------
   app.post("/api/import", express.raw({ type: "application/octet-stream", limit: "5mb" }), (req, res) => {
     const filename = decodeURIComponent(req.get("x-filename") || "auszug");
     const result = bankImport.importFile(db, req.body, filename, { originalsDir: opts.originalsDir, user: req.user.username });
-    res.status(201).json(result);
+    const auto = assign.applyRules(db, req.user.username);
+    res.status(201).json({ ...result, autoAssigned: auto.assigned, ruleConflicts: auto.conflicts });
   });
   app.get("/api/imports", (req, res) => res.json(bankImport.listImports(db)));
   app.get("/api/transactions", (req, res) => {

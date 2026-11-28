@@ -234,3 +234,79 @@ test("Falsche Dateien werden verständlich abgelehnt", async () => {
   assert.equal((await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"), { Cookie: "" })).status, 401);
   server.close();
 });
+
+// ---------- Zuordnung ----------
+test("Umsatz zuordnen mit Regel: offene Buchung, Regel greift auch für weitere und künftige Umsätze", async () => {
+  const { server, call } = await start();
+  await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"));
+  const state = (await call("GET", "/api/state")).body;
+  const p1 = state.properties[0];
+  assert.equal(state.bank.unassigned, 4);
+  const tx = (await call("GET", "/api/transactions")).body;
+  const rentJan = tx.find(t => t.purpose.includes("Januar"));
+  const r = await call("POST", `/api/transactions/${rentJan.id}/assign`, {
+    propertyId: p1.id, category: "rent", rule: { field: "iban", pattern: "DE02100100100006820101", direction: "in" }
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.autoAssigned, 1, "Februar-Miete automatisch über die Regel");
+  const after = (await call("GET", "/api/state")).body;
+  const fromBank = after.properties[0].bookings.filter(b => b.transactionId);
+  assert.equal(fromBank.length, 2);
+  assert.ok(fromBank.every(b => b.status === "open" && b.category === "rent"), "nur offen, zählt erst nach Bestätigung");
+  assert.equal(after.bank.unassigned, 2);
+  // künftiger Import: Regel greift sofort
+  const imp = await call("POST", "/api/import", fx("sparkasse-csv-camt-v2-teil2.csv"));
+  assert.equal(imp.body.autoAssigned, 0, "Februar-Miete war doppelt, Strom passt zu keiner Regel");
+  // Zuordnung lösen
+  const un = await call("POST", `/api/bookings/${fromBank[0].id}/unassign`);
+  assert.equal(un.status, 200);
+  assert.equal((await call("GET", "/api/state")).body.bank.unassigned, 4);
+  // zweimal zuordnen geht nicht
+  const r2 = await call("POST", `/api/transactions/${rentJan.id}/assign`, { propertyId: p1.id, category: "rent" });
+  assert.equal(r2.status, 201);
+  assert.equal((await call("POST", `/api/transactions/${rentJan.id}/assign`, { propertyId: p1.id, category: "rent" })).status, 400);
+  server.close();
+});
+
+test("Darlehensrate: Bestätigen nur mit Zinsanteil, wird in Zins und Tilgung aufgeteilt", async () => {
+  const { server, call } = await start();
+  await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"));
+  const p1 = (await call("GET", "/api/state")).body.properties[0];
+  const rate = (await call("GET", "/api/transactions")).body.find(t => t.amount === -70000);
+  const { bookingId } = (await call("POST", `/api/transactions/${rate.id}/assign`, { propertyId: p1.id, category: "loan_rate" })).body;
+  assert.equal((await call("POST", `/api/bookings/${bookingId}/confirm`)).status, 400, "ohne Zinsanteil abgelehnt");
+  assert.equal((await call("POST", `/api/bookings/${bookingId}/confirm`, { interest: 80000 })).status, 400, "Zins größer als Rate abgelehnt");
+  assert.equal((await call("POST", `/api/bookings/${bookingId}/confirm`, { interest: 41250 })).status, 200);
+  const bs = (await call("GET", "/api/state")).body.properties[0].bookings.filter(b => b.transactionId === rate.id);
+  assert.deepEqual(bs.map(b => [b.category, b.amount, b.status]).sort(),
+    [["loan_interest", -41250, "confirmed"], ["loan_repayment", -28750, "confirmed"]]);
+  assert.equal((await call("POST", `/api/bookings/${bs[0].id}/unassign`)).status, 400, "bestätigt → nicht mehr lösbar");
+  server.close();
+});
+
+test("Ignorieren, zurückholen, Regeln löschen, widersprüchliche Regeln", async () => {
+  const { server, call } = await start();
+  await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"));
+  const [p1, p2] = (await call("GET", "/api/state")).body.properties;
+  const tx = (await call("GET", "/api/transactions")).body;
+  const repair = tx.find(t => t.amount === -18450);
+  assert.equal((await call("POST", `/api/transactions/${repair.id}/ignore`)).status, 200);
+  assert.equal((await call("GET", "/api/transactions?status=ignored")).body.length, 1);
+  assert.equal((await call("POST", `/api/transactions/${repair.id}/restore`)).status, 200);
+  // zwei Regeln für denselben Mieter mit verschiedenen Häusern → Konflikt, nichts automatisch
+  const jan = tx.find(t => t.purpose.includes("Januar"));
+  const feb = tx.find(t => t.purpose.includes("Februar"));
+  await call("POST", `/api/transactions/${jan.id}/assign`, { propertyId: p1.id, category: "rent", rule: { field: "name", pattern: "Mieter A." } });
+  // Februar wurde von Regel 1 übernommen; jetzt lösen und eine widersprechende Regel anlegen
+  const febBooking = (await call("GET", "/api/state")).body.properties[0].bookings.find(b => b.transactionId === feb.id);
+  await call("POST", `/api/bookings/${febBooking.id}/unassign`);
+  const other = tx.find(t => t.amount === -18450);
+  await call("POST", `/api/transactions/${other.id}/assign`, { propertyId: p2.id, category: "repairs", rule: { field: "purpose", pattern: "Miete Februar" } });
+  assert.equal((await call("GET", "/api/state")).body.bank.conflicts, 1);
+  const rules = (await call("GET", "/api/rules")).body;
+  assert.equal(rules.length, 2);
+  assert.equal((await call("DELETE", `/api/rules/${rules[1].id}`)).status, 200);
+  assert.equal((await call("GET", "/api/state")).body.bank.conflicts, 0);
+  assert.equal((await call("POST", `/api/transactions/${jan.id}/assign`, { propertyId: "gibtsnicht", category: "rent" })).status, 400);
+  server.close();
+});

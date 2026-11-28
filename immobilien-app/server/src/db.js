@@ -78,8 +78,12 @@ function open(dbPath) {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+  // Nachrüsten älterer Datenbanken
+  const cols = db.prepare("PRAGMA table_info(bookings)").all().map(c => c.name);
+  if (!cols.includes("transaction_id")) db.exec("ALTER TABLE bookings ADD COLUMN transaction_id TEXT");
   require("./auth").init(db);
   require("./bank-import").init(db);
+  require("./assign").init(db);
   db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('taxYear', '2025')").run();
   return db;
 }
@@ -99,7 +103,8 @@ const ENUMS = {
   usage: ["rented", "partly_rented"],
   landShareSource: ["estimate", "appraisal", "contract"]
 };
-const CATEGORIES = ["rent", "operating_costs", "loan_interest", "loan_repayment", "repairs",
+// loan_rate = Darlehensrate, deren Aufteilung in Zins und Tilgung noch fehlt (wird beim Bestätigen aufgeteilt)
+const CATEGORIES = ["rent", "operating_costs", "loan_interest", "loan_repayment", "loan_rate", "repairs",
   "maintenance", "utilities", "insurance", "property_tax", "administration"];
 
 function str(v, max) { return typeof v === "string" ? v.trim().slice(0, max) : ""; }
@@ -182,10 +187,37 @@ function addBooking(db, propertyId, b, source) {
   return id;
 }
 
-function confirmBooking(db, bookingId) {
+// opts.interest: bei Darlehensraten (loan_rate) der Zinsanteil in Cent (positiv). Die Rate wird dann in
+// eine Zins-Buchung (absetzbar) und eine Tilgungs-Buchung (nicht absetzbar) aufgeteilt.
+function confirmBooking(db, bookingId, opts = {}) {
   const b = db.prepare("SELECT * FROM bookings WHERE id = ?").get(bookingId);
   if (!b) { const e = new Error("Buchung nicht gefunden"); e.status = 404; throw e; }
   if (b.status === "confirmed") return false;
+  if (b.category === "loan_rate") {
+    const total = -b.amount;
+    const interest = opts.interest;
+    if (!Number.isInteger(interest) || interest < 0 || interest > total) {
+      const e = new Error("Bitte den Zinsanteil angeben (zwischen 0 und dem Betrag der Rate)."); e.status = 400; throw e;
+    }
+    db.transaction(() => {
+      if (interest > 0) {
+        db.prepare("UPDATE bookings SET category = 'loan_interest', amount = ?, status = 'confirmed' WHERE id = ?").run(-interest, bookingId);
+      }
+      if (interest < total) {
+        const repaymentId = interest > 0 ? newId("b") : bookingId;
+        if (interest > 0) {
+          db.prepare(`INSERT INTO bookings (id, property_id, date, amount, category, counterparty, text, status, source,
+              original, created_at, transaction_id) VALUES (?,?,?,?,'loan_repayment',?,?,'confirmed',?,?,?,?)`)
+            .run(repaymentId, b.property_id, b.date, -(total - interest), b.counterparty, b.text, b.source, b.original, now(), b.transaction_id);
+        } else {
+          db.prepare("UPDATE bookings SET category = 'loan_repayment', status = 'confirmed' WHERE id = ?").run(bookingId);
+        }
+      }
+      audit(db, "confirmed", "booking", bookingId, b.property_id,
+        { from: "open", to: "confirmed", text: b.text, amount: b.amount, split: { interest, repayment: total - interest } });
+    })();
+    return true;
+  }
   db.transaction(() => {
     db.prepare("UPDATE bookings SET status = 'confirmed' WHERE id = ?").run(bookingId);
     audit(db, "confirmed", "booking", bookingId, b.property_id,
@@ -211,7 +243,7 @@ function getState(db) {
       .map(l => ({ bank: l.bank, number: l.number, interestManual: !!l.interest_manual })),
     bookings: bookings.filter(b => b.property_id === r.id).map(b => ({
       id: b.id, date: b.date, amount: b.amount, category: b.category, counterparty: b.counterparty,
-      text: b.text, status: b.status, source: b.source
+      text: b.text, status: b.status, source: b.source, transactionId: b.transaction_id || null
     }))
   }));
   const log = db.prepare("SELECT * FROM audit_log WHERE action = 'confirmed' ORDER BY id").all().map(e => {
@@ -222,7 +254,10 @@ function getState(db) {
       text: d.text || "", amount: d.amount || 0
     };
   });
-  return { taxYear, properties, log };
+  const count = st => db.prepare("SELECT COUNT(*) AS n FROM bank_transactions WHERE status = ?").get(st).n;
+  const bank = { unassigned: count("unassigned"), ignored: count("ignored"),
+    conflicts: require("./assign").conflictingTransactions(db).length };
+  return { taxYear, properties, log, bank };
 }
 
-module.exports = { open, getState, createProperty, addBooking, confirmBooking, validateProperty, CATEGORIES };
+module.exports = { open, getState, createProperty, addBooking, confirmBooking, validateProperty, audit, newId, CATEGORIES };

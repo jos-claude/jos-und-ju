@@ -14,6 +14,8 @@
     loan_interest:   { label: "Schuldzinsen", type: "expense" },
     loan_repayment:  { label: "Tilgung", type: "expense", deductible: false,
                        note: "Tilgung ist nicht absetzbar. Nur die Zinsen zählen." },
+    loan_rate:       { label: "Darlehensrate (noch aufteilen)", type: "expense", deductible: false,
+                       note: "Beim Bestätigen wird die Rate in Zinsen (absetzbar) und Tilgung aufgeteilt." },
     repairs:         { label: "Reparaturen (Erhaltungsaufwand)", type: "expense" },
     maintenance:     { label: "Garten, Hausmeister, Reinigung", type: "expense" },
     utilities:       { label: "Strom, Wasser, Gas", type: "expense" },
@@ -52,7 +54,9 @@
   let loginError = "";
   let currentUser = null;
   // Import-Seite: letztes Ergebnis und Liste der noch nicht zugeordneten Umsätze
-  let importView = { busy: false, result: null, error: "", transactions: null };
+  let importView = { busy: false, result: null, error: "", transactions: null, ignored: null, flash: "" };
+  let rulesView = { rules: null, error: "", confirmDelete: null };
+  let txView = { error: "", busy: false };
   let state = API ? { taxYear: 2025, properties: [], log: [] } : loadState();
   if (!state.log) state.log = [];
 
@@ -279,7 +283,14 @@
           <dt>Kategorie</dt><dd>${esc(c.label)}</dd>
           <dt>Herkunft</dt><dd>${esc(b.source)}</dd>
         </dl>
-        <button class="btn" data-action="confirm" data-id="${esc(b.id)}">✓ Stimmt</button>
+        ${b.category === "loan_rate" ? `<form class="split-form" data-id="${esc(b.id)}" novalidate>
+            <label class="wiz-label" for="int-${esc(b.id)}">Davon Zinsen (aus dem Kontoauszug oder der Jahresbescheinigung der Bank)</label>
+            <input class="wiz-input short" id="int-${esc(b.id)}" name="interest" inputmode="decimal" placeholder="z. B. 412,50">
+            <p class="hint">Tilgung wird automatisch berechnet: Rate minus Zinsen.</p>
+            <button type="submit" class="btn">✓ Stimmt, aufteilen</button>
+          </form>`
+          : `<button class="btn" data-action="confirm" data-id="${esc(b.id)}">✓ Stimmt</button>`}
+        ${API && b.transactionId ? `<button class="link-btn" data-action="unassign" data-id="${esc(b.id)}">Falsch zugeordnet – Zuordnung lösen</button>` : ""}
       </li>`;
     }).join("");
     const log = state.log.filter(e => e.propertyId === p.id && e.action === "confirmed").slice(-5).reverse();
@@ -346,18 +357,27 @@
           ${r.duplicates ? `<dt>Schon vorhanden</dt><dd>${r.duplicates} (übersprungen)</dd>` : ""}
           ${r.pendingSkipped ? `<dt>Vorgemerkt</dt><dd>${r.pendingSkipped} (noch nicht gebucht, übersprungen)</dd>` : ""}
           <dt>Saldo-Prüfung</dt><dd>${r.balanceCheck === "ok" ? "✓ Anfangssaldo + Umsätze = Endsaldo" : "nicht möglich (CSV enthält keinen Saldo)"}</dd>
+          ${r.autoAssigned ? `<dt>Über Regeln zugeordnet</dt><dd>${r.autoAssigned} (als „offen“ beim Haus)</dd>` : ""}
+          ${r.ruleConflicts ? `<dt>Regeln widersprechen sich</dt><dd>${r.ruleConflicts} – bitte von Hand zuordnen</dd>` : ""}
         </dl>
       </section>` : "";
     const tx = v.transactions;
     const list = tx === null ? `<p class="hint">Umsätze werden geladen …</p>`
       : !tx.length ? `<p class="all-done">✓ Keine offenen Umsätze.</p>`
-      : `<ul class="bookings">${tx.map(t => `<li class="booking">
+      : `<ul class="bookings">${tx.map(t => `<li><a class="booking tx-link" href="#umsatz-${esc(t.id)}">
           <div class="booking-main">
             <span class="booking-text">${esc(t.counterparty || t.bookingText || "–")}</span>
             <span class="booking-sub">${dateDe(t.bookingDate)} · ${esc(t.purpose || "")}</span>
           </div>
           <span class="booking-amount ${t.amount >= 0 ? "income" : "expense"}">${euro(t.amount)}</span>
-        </li>`).join("")}</ul>`;
+        </a></li>`).join("")}</ul>`;
+    const ign = v.ignored || [];
+    const ignoredBox = ign.length ? `<details class="howto"><summary>Ignoriert (${ign.length}) – gehören zu keinem Haus</summary>
+        <ul class="bookings">${ign.map(t => `<li class="booking">
+          <div class="booking-main"><span class="booking-text">${esc(t.counterparty || "–")}</span>
+            <span class="booking-sub">${dateDe(t.bookingDate)} · ${euro(t.amount)}</span></div>
+          <button class="link-btn" data-action="restore-tx" data-id="${esc(t.id)}">Zurückholen</button>
+        </li>`).join("")}</ul></details>` : "";
     return `${backLink("#start", "Zur Übersicht")}
       <h1>Kontoauszug importieren</h1>
       <p class="lead">Laden Sie die Umsätze aus dem Sparkassen-Online-Banking hoch.</p>
@@ -374,19 +394,116 @@
       </label>
       <input type="file" id="import-file" accept=".csv,.xml,text/csv,text/xml,application/xml" hidden ${v.busy ? "disabled" : ""}>
       ${v.error ? `<p class="wiz-error" role="alert">${esc(v.error)}</p>` : ""}
+      ${v.flash ? `<p class="flash" role="status">${esc(v.flash)}</p>` : ""}
       ${resultBox}
       <section class="group">
         <h2><span>Noch nicht zugeordnet</span><span class="group-sum">${tx ? tx.length : ""}</span></h2>
-        <p class="hint">Diese Umsätze gehören noch zu keinem Haus. Das Zuordnen kommt im nächsten Schritt.</p>
+        <p class="hint">Tippen Sie auf einen Umsatz, um ihn einem Haus zuzuordnen.</p>
         ${list}
-      </section>`;
+      </section>
+      ${ignoredBox}
+      <p><a href="#regeln">Zuordnungsregeln ansehen</a></p>`;
   }
   async function loadTransactions() {
     importView.loadingTx = true;
-    try { importView.transactions = await api("GET", "/api/transactions?status=unassigned"); }
-    catch (e) { importView.transactions = []; importView.error = e.message; }
+    try {
+      importView.transactions = await api("GET", "/api/transactions?status=unassigned");
+      importView.ignored = await api("GET", "/api/transactions?status=ignored");
+    } catch (e) { importView.transactions = []; importView.error = e.message; }
     importView.loadingTx = false;
-    if (location.hash === "#import") route();
+    if (location.hash === "#import" || location.hash.startsWith("#umsatz-")) route();
+  }
+
+  // ---------- Einen Umsatz zuordnen ----------
+  function viewTx(id) {
+    const list = importView.transactions;
+    if (list === null) { if (!importView.loadingTx) loadTransactions(); return `<p class="lead">Wird geladen …</p>`; }
+    const t = list.find(x => x.id === id);
+    if (!t) return `${backLink("#import", "Zum Import")}<p>Dieser Umsatz ist schon erledigt.</p>`;
+    const isIn = t.amount >= 0;
+    const cats = Object.entries(CATEGORIES).filter(([, c]) => (c.type === "income") === isIn);
+    const houses = state.properties.map((p, i) => `<label class="choice radio">
+        <input type="radio" name="propertyId" value="${esc(p.id)}" ${state.properties.length === 1 || i === -1 ? "checked" : ""}>
+        <span class="choice-label">${esc(p.name)}</span><span class="choice-sub">${esc(p.street)}, ${esc(p.city)}</span>
+      </label>`).join("");
+    const defaultField = t.counterpartyIban ? "iban" : "name";
+    return `${backLink("#import", "Zum Import")}
+      <h1>Umsatz zuordnen</h1>
+      <div class="open-card neutral">
+        <div class="open-amount ${isIn ? "income" : "expense"}">${isIn ? "+" : "−"} ${euro(Math.abs(t.amount))}</div>
+        <dl class="facts">
+          <dt>Datum</dt><dd>${dateDe(t.bookingDate)}</dd>
+          <dt>${isIn ? "Von" : "An"}</dt><dd>${esc(t.counterparty || "–")}</dd>
+          ${t.counterpartyIban ? `<dt>IBAN</dt><dd>${esc(t.counterpartyIban)}</dd>` : ""}
+          <dt>Zweck</dt><dd>${esc(t.purpose || "–")}</dd>
+          <dt>Art</dt><dd>${esc(t.bookingText || "–")}</dd>
+        </dl>
+      </div>
+      <form id="assign-form" class="assign-form" data-id="${esc(t.id)}" data-iban="${esc(t.counterpartyIban || "")}"
+            data-name="${esc(t.counterparty || "")}" data-purpose="${esc(t.purpose || "")}" data-dir="${isIn ? "in" : "out"}" novalidate>
+        <fieldset><legend>Zu welchem Haus gehört der Umsatz?</legend><div class="choices">${houses}</div></fieldset>
+        <label class="wiz-label" for="assign-cat">Was ist es?</label>
+        <select class="wiz-input" id="assign-cat" name="category">
+          <option value="">Bitte wählen …</option>
+          ${cats.map(([k, c]) => `<option value="${k}">${esc(c.label)}</option>`).join("")}
+        </select>
+        <label class="check-line"><input type="checkbox" name="remember" checked>
+          Regel merken: künftige Umsätze automatisch genauso zuordnen</label>
+        <div class="rule-box">
+          <label class="wiz-label" for="rule-field">Woran erkennen?</label>
+          <select class="wiz-input" id="rule-field" name="field">
+            ${t.counterpartyIban ? `<option value="iban" ${defaultField === "iban" ? "selected" : ""}>Gleiche IBAN</option>` : ""}
+            <option value="name" ${defaultField === "name" ? "selected" : ""}>Name enthält …</option>
+            <option value="purpose">Verwendungszweck enthält …</option>
+          </select>
+          <label class="wiz-label" for="rule-pattern">Suchtext</label>
+          <input class="wiz-input" id="rule-pattern" name="pattern" value="${esc(defaultField === "iban" ? t.counterpartyIban : t.counterparty)}">
+          <p class="hint">Gilt nur für ${isIn ? "Eingänge" : "Ausgänge"}. Auch automatisch zugeordnete Umsätze müssen Sie beim Haus noch mit „Stimmt“ bestätigen.</p>
+        </div>
+        ${txView.error ? `<p class="wiz-error" role="alert">${esc(txView.error)}</p>` : ""}
+        <div class="wiz-actions">
+          <button type="submit" class="btn" ${txView.busy ? "disabled" : ""}>Zuordnen</button>
+          <button type="button" class="btn secondary" data-action="ignore-tx" data-id="${esc(t.id)}">Gehört zu keinem Haus</button>
+        </div>
+      </form>`;
+  }
+
+  async function submitAssign(f) {
+    const fd = new FormData(f);
+    const propertyId = fd.get("propertyId"), category = fd.get("category");
+    if (!propertyId || !category) { txView.error = "Bitte Haus und Art auswählen."; route(); return; }
+    const body = { propertyId, category };
+    if (fd.get("remember")) body.rule = { field: fd.get("field"), pattern: String(fd.get("pattern") || "").trim(), direction: f.dataset.dir };
+    txView = { error: "", busy: true }; 
+    try {
+      const r = await api("POST", `/api/transactions/${encodeURIComponent(f.dataset.id)}/assign`, body);
+      const house = (findProperty(propertyId) || {}).name || "";
+      importView.transactions = null; importView.result = null;
+      txView = { error: "", busy: false };
+      await reload();
+      importView.flash = `Zugeordnet zu „${house}“ (offen).` + (r.autoAssigned ? ` ${r.autoAssigned} weitere über die Regel zugeordnet.` : "");
+      location.hash = "#import";
+    } catch (e) { txView = { error: e.message, busy: false }; route(); }
+  }
+
+  // ---------- Regeln ----------
+  function viewRules() {
+    const v = rulesView;
+    if (v.rules === null) { api("GET", "/api/rules").then(r => { v.rules = r; route(); }).catch(e => { v.rules = []; v.error = e.message; route(); }); return `<p class="lead">Wird geladen …</p>`; }
+    const fieldLabel = { iban: "IBAN ist", name: "Name enthält", purpose: "Zweck enthält" };
+    const dir = { in: "Eingang", out: "Ausgang", any: "Ein- und Ausgang" };
+    const items = v.rules.map(r => `<li class="rule">
+        <div><strong>${esc(fieldLabel[r.field])} „${esc(r.pattern)}“</strong>
+          <span class="booking-sub">${esc(dir[r.direction])} → ${esc(r.propertyName)}, ${esc((CATEGORIES[r.category] || {}).label || r.category)}</span></div>
+        ${v.confirmDelete === r.id
+          ? `<span class="btn-row"><button class="btn" data-action="delete-rule" data-id="${r.id}">Ja, löschen</button><button class="btn secondary" data-action="cancel-delete-rule">Nein</button></span>`
+          : `<button class="link-btn" data-action="ask-delete-rule" data-id="${r.id}">Löschen</button>`}
+      </li>`).join("");
+    return `${backLink("#import", "Zum Import")}
+      <h1>Zuordnungsregeln</h1>
+      <p class="lead">Neue Regeln entstehen beim Zuordnen eines Umsatzes. Gelöschte Regeln ändern bereits zugeordnete Buchungen nicht.</p>
+      ${v.error ? `<p class="wiz-error" role="alert">${esc(v.error)}</p>` : ""}
+      ${items ? `<ul class="rules">${items}</ul>` : `<p>Noch keine Regeln.</p>`}`;
   }
   async function uploadFile(file) {
     importView = { busy: true, result: null, error: "", transactions: importView.transactions };
@@ -452,6 +569,28 @@
       window.Wizard.reset();
       try { localStorage.removeItem(STORAGE_KEY); } catch (err) { /* ignorieren */ }
       route();
+    } else if (action === "unassign") {
+      el.disabled = true;
+      api("POST", `/api/bookings/${encodeURIComponent(el.dataset.id)}/unassign`)
+        .then(() => { importView.transactions = null; return reload(); })
+        .catch(err => { el.disabled = false; alert_(err.message); });
+    } else if (action === "ignore-tx" || action === "restore-tx") {
+      el.disabled = true;
+      api("POST", `/api/transactions/${encodeURIComponent(el.dataset.id)}/${action === "ignore-tx" ? "ignore" : "restore"}`)
+        .then(() => { importView.transactions = null; return reload(); })
+        .then(() => {
+          importView.flash = action === "ignore-tx" ? "Als „gehört zu keinem Haus“ markiert." : "Zurückgeholt.";
+          if (location.hash === "#import") route(); else location.hash = "#import";
+        })
+        .catch(err => { el.disabled = false; alert_(err.message); });
+    } else if (action === "ask-delete-rule") {
+      rulesView.confirmDelete = Number(el.dataset.id); route();
+    } else if (action === "cancel-delete-rule") {
+      rulesView.confirmDelete = null; route();
+    } else if (action === "delete-rule") {
+      api("DELETE", `/api/rules/${encodeURIComponent(el.dataset.id)}`)
+        .then(() => { rulesView = { rules: null, error: "", confirmDelete: null }; return reload(); })
+        .catch(err => { rulesView.error = err.message; route(); });
     } else if (action === "retry") {
       loading = true; route(); reload();
     } else if (action === "cancel-reset") {
@@ -470,12 +609,28 @@
         .catch(err => { loginError = err.message; btn.disabled = false; route(); const p = document.getElementById("login-pass"); if (p) p.focus(); });
       return;
     }
+    if (e.target.id === "assign-form") { e.preventDefault(); submitAssign(e.target); return; }
+    if (e.target.classList.contains("split-form")) {
+      e.preventDefault();
+      const f = e.target;
+      const interest = window.Wizard.parseEuro(f.elements.interest.value);
+      if (interest == null || isNaN(interest)) { alert_("Bitte den Zinsanteil als Betrag eingeben, z. B. 412,50 (0, wenn keine Zinsen)."); return; }
+      f.querySelector("button").disabled = true;
+      api("POST", `/api/bookings/${encodeURIComponent(f.dataset.id)}/confirm`, { interest })
+        .then(reload)
+        .catch(err => { f.querySelector("button").disabled = false; alert_(err.message); });
+      return;
+    }
     if (e.target.id !== "wiz-form") return;
     e.preventDefault();
     window.Wizard.onSubmit(e.target, wizardCtx());
   });
 
   app.addEventListener("change", e => {
+    if (e.target.id === "rule-field") {
+      const f = e.target.form;
+      f.elements.pattern.value = f.dataset[e.target.value] || "";
+    }
     if (e.target.id === "import-file" && e.target.files[0]) uploadFile(e.target.files[0]);
   });
 
@@ -507,6 +662,8 @@
     else if (!h || h === "start") html = viewHome();
     else if (h === "neu") html = viewSetup();
     else if (h === "import" && API) html = viewImport();
+    else if (h === "regeln" && API) html = viewRules();
+    else if (h.startsWith("umsatz-") && API) html = viewTx(h.slice(7));
     else if (h.startsWith("objekt-")) {
       const [, id, sub] = h.split("-");
       const p = findProperty(id);
@@ -519,6 +676,9 @@
       else html = viewNotFound();
     } else html = viewNotFound();
     app.innerHTML = html;
+    if (h !== "import") importView.flash = "";
+    if (!h.startsWith("umsatz-")) txView.error = "";
+    if (h !== "regeln") rulesView = { rules: null, error: "", confirmDelete: null };
     app.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
