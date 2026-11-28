@@ -5,17 +5,37 @@ const store = require("../src/db");
 const { seed } = require("../src/seed");
 const { createApp } = require("../src/server");
 
-async function start() {
+const os = require("node:os");
+const fs = require("node:fs");
+const path = require("node:path");
+const auth = require("../src/auth");
+const PASSWORD = "richtig-langes-passwort";
+const openServers = [];
+test.afterEach(() => { while (openServers.length) { const s = openServers.pop(); s.closeAllConnections(); s.close(); } });
+
+async function start({ login = true } = {}) {
   const db = store.open(":memory:");
   seed(db);
-  const server = createApp(db).listen(0, "127.0.0.1");
+  await auth.addUser(db, "test", PASSWORD);
+  const originalsDir = fs.mkdtempSync(path.join(os.tmpdir(), "immo-orig-"));
+  const server = createApp(db, { secureCookies: false, originalsDir }).listen(0, "127.0.0.1");
+  openServers.push(server);
   await new Promise(r => server.once("listening", r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const call = async (method, url, body) => {
-    const res = await fetch(base + url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  let cookie = "";
+  const call = async (method, url, body, headers = {}) => {
+    const isBuf = Buffer.isBuffer(body);
+    const res = await fetch(base + url, {
+      method,
+      headers: { "Content-Type": isBuf ? "application/octet-stream" : "application/json", ...(cookie ? { Cookie: cookie } : {}), ...headers },
+      body: body == null ? undefined : isBuf ? body : JSON.stringify(body)
+    });
+    const set = res.headers.get("set-cookie");
+    if (set) cookie = set.split(";")[0];
     return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
   };
-  return { db, server, call, base };
+  if (login) assert.equal((await call("POST", "/api/login", { username: "test", password: PASSWORD })).status, 200);
+  return { db, server, call, base, originalsDir, logout: () => { cookie = ""; } };
 }
 
 const validProperty = {
@@ -92,8 +112,125 @@ test("Oberfläche wird ausgeliefert, Server-Modus aktiv, Sicherheits-Header gese
   assert.match(await html.text(), /Meine Mietobjekte/);
   assert.match(html.headers.get("content-security-policy"), /default-src 'self'/);
   assert.equal(await (await fetch(base + "/config.js")).text(), "window.IMMO_API = true;\n");
-  assert.equal((await fetch(base + "/api/gibtsnicht")).status, 404);
+  assert.equal((await fetch(base + "/api/gibtsnicht")).status, 401, "ohne Anmeldung verrät der Server nicht, welche Adressen es gibt");
   const broken = await fetch(base + "/api/properties", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{kaputt" });
   assert.equal(broken.status, 400);
+  server.close();
+});
+
+// ---------- Login ----------
+test("Ohne Anmeldung keine Daten, mit Anmeldung schon", async () => {
+  const { server, call } = await start({ login: false });
+  assert.equal((await call("GET", "/api/state")).status, 401);
+  assert.equal((await call("POST", "/api/properties", validProperty)).status, 401);
+  assert.equal((await call("GET", "/api/me")).status, 401);
+  const r = await call("POST", "/api/login", { username: "test", password: PASSWORD });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("set-cookie"), /HttpOnly; SameSite=Strict/);
+  assert.equal((await call("GET", "/api/me")).body.user.username, "test");
+  assert.equal((await call("GET", "/api/state")).status, 200);
+  await call("POST", "/api/logout");
+  assert.equal((await call("GET", "/api/state")).status, 401, "nach Abmelden gesperrt");
+  server.close();
+});
+
+test("Passwort wird nur als Argon2-Hash gespeichert", async () => {
+  const { db, server } = await start({ login: false });
+  const row = db.prepare("SELECT password_hash FROM users WHERE username = 'test'").get();
+  assert.match(row.password_hash, /^\$argon2id\$/);
+  assert.ok(!row.password_hash.includes(PASSWORD));
+  await assert.rejects(auth.addUser(db, "kurz", "zu-kurz"), /mindestens 12/);
+  server.close();
+});
+
+test("Gleiche Meldung bei falschem Namen und falschem Passwort; Sperre nach 5 Fehlversuchen", async () => {
+  const { server, call } = await start({ login: false });
+  const a = await call("POST", "/api/login", { username: "gibtsnicht", password: "x" });
+  const b = await call("POST", "/api/login", { username: "test", password: "falsch" });
+  assert.equal(a.status, 401); assert.equal(b.status, 401);
+  assert.equal(a.body.error, b.body.error);
+  for (let i = 0; i < 3; i++) await call("POST", "/api/login", { username: "test", password: "falsch" });
+  const locked = await call("POST", "/api/login", { username: "test", password: "falsch" });
+  assert.equal(locked.status, 429);
+  const evenCorrect = await call("POST", "/api/login", { username: "test", password: PASSWORD });
+  assert.equal(evenCorrect.status, 429, "auch richtiges Passwort während der Sperre abgelehnt");
+  server.close();
+});
+
+test("Ändernde Anfragen von fremden Seiten werden abgelehnt", async () => {
+  const { server, call } = await start();
+  const r = await call("POST", "/api/properties", validProperty, { Origin: "https://boese.example" });
+  assert.equal(r.status, 403);
+  server.close();
+});
+
+// ---------- Import ----------
+const fx = name => fs.readFileSync(path.join(__dirname, "fixtures", name));
+
+test("Sparkassen CSV-CAMT: Umlaute, Beträge, vorgemerkte übersprungen, Original gespeichert", async () => {
+  const { server, call, originalsDir } = await start();
+  const r = await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"), { "X-Filename": encodeURIComponent("Umsätze.csv") });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.format, "CSV-CAMT");
+  assert.equal(r.body.added, 4);
+  assert.equal(r.body.pendingSkipped, 1);
+  assert.equal(r.body.balanceCheck, "none");
+  const tx = (await call("GET", "/api/transactions")).body;
+  assert.equal(tx.length, 4);
+  const repair = tx.find(t => t.amount === -18450);
+  assert.equal(repair.counterparty, "Sanitär Müller GmbH");
+  assert.equal(repair.bookingDate, "2025-02-20");
+  assert.equal(fs.readdirSync(originalsDir).length, 1);
+  // gleiche Datei nochmal → abgelehnt
+  const again = await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"));
+  assert.equal(again.status, 400);
+  assert.match(again.body.error, /bereits/);
+  server.close();
+});
+
+test("Überlappender Auszug: Doppelte werden erkannt, Neues übernommen", async () => {
+  const { server, call } = await start();
+  await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"));
+  const r = await call("POST", "/api/import", fx("sparkasse-csv-camt-v2-teil2.csv"));
+  assert.equal(r.body.added, 1);
+  assert.equal(r.body.duplicates, 1);
+  assert.equal((await call("GET", "/api/transactions")).body.length, 5);
+  server.close();
+});
+
+test("CAMT.053: Saldo stimmt → übernommen, Saldo falsch → abgelehnt ohne Änderung", async () => {
+  const { server, call } = await start();
+  const bad = await call("POST", "/api/import", fx("camt053-saldo-falsch.xml"));
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error, /Saldo-Prüfung fehlgeschlagen/);
+  assert.equal((await call("GET", "/api/transactions")).body.length, 0);
+  const ok = await call("POST", "/api/import", fx("camt053-saldo-ok.xml"));
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal(ok.body.balanceCheck, "ok");
+  assert.equal(ok.body.added, 2);
+  assert.equal(ok.body.pendingSkipped, 1);
+  const tx = (await call("GET", "/api/transactions")).body;
+  const rent = tx.find(t => t.amount === 98000);
+  assert.equal(rent.counterparty, "Wohnung 1 Mieterin");
+  assert.equal(rent.purpose, "Miete April Am Ring 40 W1");
+  assert.equal(tx.find(t => t.amount === -9990).counterparty, "Wasserwerk Beispielheim");
+  server.close();
+});
+
+test("Falsche Dateien werden verständlich abgelehnt", async () => {
+  const { server, call } = await start();
+  const cases = [
+    [Buffer.from("PK\x03\x04abc"), /ZIP/],
+    [Buffer.from("%PDF-1.7 ..."), /PDF/],
+    [Buffer.from("a;b;c\n1;2;3\n"), /Format wurde nicht erkannt/],
+    [Buffer.from('"Buchungstag";"Betrag"\n"31.02.25";"1,00"\n'), /kein gültiges Datum/],
+    [Buffer.from('"Buchungstag";"Betrag"\n"01.02.25";"abc"\n'), /Betrag/]
+  ];
+  for (const [buf, re] of cases) {
+    const r = await call("POST", "/api/import", buf);
+    assert.equal(r.status, 400, String(buf));
+    assert.match(r.body.error, re);
+  }
+  assert.equal((await call("POST", "/api/import", fx("sparkasse-csv-camt-v2.csv"), { Cookie: "" })).status, 401);
   server.close();
 });

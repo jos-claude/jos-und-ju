@@ -78,6 +78,8 @@ function open(dbPath) {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+  require("./auth").init(db);
+  require("./bank-import").init(db);
   db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('taxYear', '2025')").run();
   return db;
 }
@@ -102,7 +104,7 @@ const CATEGORIES = ["rent", "operating_costs", "loan_interest", "loan_repayment"
 
 function str(v, max) { return typeof v === "string" ? v.trim().slice(0, max) : ""; }
 function isCents(v) { return Number.isInteger(v) && v >= 0 && v < 1e12; }
-function isIsoDate(v) { return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v)); }
+function isIsoDate(v) { return require("./bank-import").isRealDate(v); }
 
 function validateProperty(p) {
   const errors = [];

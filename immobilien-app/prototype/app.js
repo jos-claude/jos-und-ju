@@ -48,6 +48,11 @@
   const API = !!window.IMMO_API;
   let loading = API;
   let loadError = "";
+  let needLogin = false;
+  let loginError = "";
+  let currentUser = null;
+  // Import-Seite: letztes Ergebnis und Liste der noch nicht zugeordneten Umsätze
+  let importView = { busy: false, result: null, error: "", transactions: null };
   let state = API ? { taxYear: 2025, properties: [], log: [] } : loadState();
   if (!state.log) state.log = [];
 
@@ -57,14 +62,29 @@
       body: body ? JSON.stringify(body) : undefined, credentials: "same-origin"
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`);
+    if (res.status === 401 && url !== "/api/login") { needLogin = true; currentUser = null; }
+    if (!res.ok) { const e = new Error(data.error || `Fehler ${res.status}`); e.status = res.status; throw e; }
     return data;
   }
   async function reload() {
-    try { state = await api("GET", "/api/state"); loadError = ""; }
-    catch (e) { loadError = "Die Daten konnten nicht geladen werden: " + e.message; }
+    try {
+      if (!currentUser) currentUser = (await api("GET", "/api/me")).user;
+      state = await api("GET", "/api/state"); loadError = ""; needLogin = false;
+    } catch (e) {
+      if (e.status !== 401) loadError = "Die Daten konnten nicht geladen werden: " + e.message;
+    }
     loading = false;
+    updateChrome();
     route();
+  }
+  // Kopf- und Fußzeile an die Betriebsart anpassen
+  function updateChrome() {
+    const badge = document.getElementById("demo-badge");
+    const logout = document.getElementById("logout-btn");
+    const foot = document.getElementById("footnote");
+    if (badge) badge.hidden = API;
+    if (logout) logout.hidden = !(API && currentUser);
+    if (foot && API) foot.textContent = "Keine Steuerberatung. Ergebnisse bitte vom Steuerberater prüfen lassen.";
   }
   // Neues Objekt speichern; gibt die ID zurück
   async function addProperty(p) {
@@ -155,6 +175,11 @@
       <p class="lead">Tippen Sie auf ein Haus, um Einnahmen und Ausgaben zu sehen.</p>
       <div class="house-grid">
         ${cards}
+        ${API ? `<a class="house-card add" href="#import">
+          <span class="add-plus" aria-hidden="true">⇩</span>
+          <p class="house-name">Kontoauszug importieren</p>
+          <p class="house-addr">Sparkasse: CSV oder CAMT</p>
+        </a>` : ""}
         <a class="house-card add" href="#neu">
           <span class="add-plus" aria-hidden="true">+</span>
           <p class="house-name">Objekt hinzufügen</p>
@@ -293,6 +318,98 @@
 
   function viewSetup() { return window.Wizard.view(wizardCtx()); }
 
+  // ---------- Anmeldung ----------
+  function viewLogin() {
+    return `<h1>Anmelden</h1>
+      <p class="lead">Bitte melden Sie sich mit Ihrem Benutzernamen und Passwort an.</p>
+      <form id="login-form" class="wiz-form" novalidate>
+        <label class="wiz-label" for="login-user">Benutzername</label>
+        <input class="wiz-input" id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false">
+        <label class="wiz-label" for="login-pass">Passwort</label>
+        <input class="wiz-input" id="login-pass" name="password" type="password" autocomplete="current-password">
+        ${loginError ? `<p class="wiz-error" role="alert">${esc(loginError)}</p>` : ""}
+        <div class="wiz-actions"><button type="submit" class="btn">Anmelden</button></div>
+      </form>
+      <p class="hint">Nach 5 falschen Versuchen wird die Anmeldung für 15 Minuten gesperrt.</p>`;
+  }
+
+  // ---------- Kontoauszug-Import ----------
+  function viewImport() {
+    const v = importView;
+    if (v.transactions === null && !v.loadingTx) loadTransactions();
+    const r = v.result;
+    const resultBox = r ? `<section class="import-result" role="status">
+        <h2>✓ Import erfolgreich</h2>
+        <dl class="facts">
+          <dt>Format</dt><dd>${esc(r.format)}</dd>
+          <dt>Neue Umsätze</dt><dd><strong>${r.added}</strong></dd>
+          ${r.duplicates ? `<dt>Schon vorhanden</dt><dd>${r.duplicates} (übersprungen)</dd>` : ""}
+          ${r.pendingSkipped ? `<dt>Vorgemerkt</dt><dd>${r.pendingSkipped} (noch nicht gebucht, übersprungen)</dd>` : ""}
+          <dt>Saldo-Prüfung</dt><dd>${r.balanceCheck === "ok" ? "✓ Anfangssaldo + Umsätze = Endsaldo" : "nicht möglich (CSV enthält keinen Saldo)"}</dd>
+        </dl>
+      </section>` : "";
+    const tx = v.transactions;
+    const list = tx === null ? `<p class="hint">Umsätze werden geladen …</p>`
+      : !tx.length ? `<p class="all-done">✓ Keine offenen Umsätze.</p>`
+      : `<ul class="bookings">${tx.map(t => `<li class="booking">
+          <div class="booking-main">
+            <span class="booking-text">${esc(t.counterparty || t.bookingText || "–")}</span>
+            <span class="booking-sub">${dateDe(t.bookingDate)} · ${esc(t.purpose || "")}</span>
+          </div>
+          <span class="booking-amount ${t.amount >= 0 ? "income" : "expense"}">${euro(t.amount)}</span>
+        </li>`).join("")}</ul>`;
+    return `${backLink("#start", "Zur Übersicht")}
+      <h1>Kontoauszug importieren</h1>
+      <p class="lead">Laden Sie die Umsätze aus dem Sparkassen-Online-Banking hoch.</p>
+      <details class="howto"><summary>So exportieren Sie die Umsätze</summary>
+        <ol>
+          <li>Im Online-Banking der Sparkasse das Konto öffnen und „Umsätze“ wählen.</li>
+          <li>Den Zeitraum einstellen, z. B. 01.01.2025 bis 31.12.2025.</li>
+          <li>„Export“ wählen und als Format „CSV-CAMT V2“ oder „CAMT“ nehmen.</li>
+          <li>Bei CAMT kommt oft eine ZIP-Datei: erst entpacken, dann die XML-Datei hier hochladen.</li>
+        </ol>
+      </details>
+      <label class="btn upload-btn${v.busy ? " disabled" : ""}" for="import-file">
+        ${v.busy ? "Wird geprüft …" : "Datei auswählen und hochladen"}
+      </label>
+      <input type="file" id="import-file" accept=".csv,.xml,text/csv,text/xml,application/xml" hidden ${v.busy ? "disabled" : ""}>
+      ${v.error ? `<p class="wiz-error" role="alert">${esc(v.error)}</p>` : ""}
+      ${resultBox}
+      <section class="group">
+        <h2><span>Noch nicht zugeordnet</span><span class="group-sum">${tx ? tx.length : ""}</span></h2>
+        <p class="hint">Diese Umsätze gehören noch zu keinem Haus. Das Zuordnen kommt im nächsten Schritt.</p>
+        ${list}
+      </section>`;
+  }
+  async function loadTransactions() {
+    importView.loadingTx = true;
+    try { importView.transactions = await api("GET", "/api/transactions?status=unassigned"); }
+    catch (e) { importView.transactions = []; importView.error = e.message; }
+    importView.loadingTx = false;
+    if (location.hash === "#import") route();
+  }
+  async function uploadFile(file) {
+    importView = { busy: true, result: null, error: "", transactions: importView.transactions };
+    route();
+    try {
+      const buf = await file.arrayBuffer();
+      const res = await fetch("/api/import", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
+        body: buf
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) { needLogin = true; currentUser = null; }
+      if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`);
+      importView.result = data;
+    } catch (e) {
+      importView.error = e.message;
+    }
+    importView.busy = false;
+    importView.transactions = null; // neu laden
+    route();
+  }
+
   function viewNotFound() {
     return `<h1>Seite nicht gefunden</h1><p><a class="btn" href="#start">Zur Übersicht</a></p>`;
   }
@@ -343,9 +460,32 @@
   });
 
   app.addEventListener("submit", e => {
+    if (e.target.id === "login-form") {
+      e.preventDefault();
+      const f = e.target;
+      const btn = f.querySelector("button[type=submit]");
+      btn.disabled = true;
+      api("POST", "/api/login", { username: f.elements.username.value, password: f.elements.password.value })
+        .then(r => { currentUser = r.user; loginError = ""; needLogin = false; loading = true; route(); return reload(); })
+        .catch(err => { loginError = err.message; btn.disabled = false; route(); const p = document.getElementById("login-pass"); if (p) p.focus(); });
+      return;
+    }
     if (e.target.id !== "wiz-form") return;
     e.preventDefault();
     window.Wizard.onSubmit(e.target, wizardCtx());
+  });
+
+  app.addEventListener("change", e => {
+    if (e.target.id === "import-file" && e.target.files[0]) uploadFile(e.target.files[0]);
+  });
+
+  const logoutBtn = document.getElementById("logout-btn");
+  if (logoutBtn) logoutBtn.addEventListener("click", () => {
+    api("POST", "/api/logout").catch(() => {}).then(() => {
+      currentUser = null; needLogin = true; state = { taxYear: 2025, properties: [], log: [] };
+      importView = { busy: false, result: null, error: "", transactions: null };
+      updateChrome(); location.hash = "#start"; route();
+    });
   });
 
   // Fehlermeldung oben im Inhalt anzeigen (alert() ist im Prototyp-Link gesperrt)
@@ -362,9 +502,11 @@
     const h = location.hash.replace(/^#/, "");
     let html;
     if (loading) html = `<p class="lead">Daten werden geladen …</p>`;
+    else if (API && needLogin) html = viewLogin();
     else if (loadError) html = `<p class="wiz-error" role="alert">${esc(loadError)}</p><button class="btn" data-action="retry">Erneut versuchen</button>`;
     else if (!h || h === "start") html = viewHome();
     else if (h === "neu") html = viewSetup();
+    else if (h === "import" && API) html = viewImport();
     else if (h.startsWith("objekt-")) {
       const [, id, sub] = h.split("-");
       const p = findProperty(id);
@@ -382,6 +524,7 @@
   }
 
   window.addEventListener("hashchange", route);
+  updateChrome();
   route();
   if (API) reload();
 

@@ -1,0 +1,3 @@
+"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Glaeubiger ID";"Mandatsreferenz";"Kundenreferenz (End-to-End)";"Sammlerreferenz";"Lastschrift Ursprungsbetrag";"Auslagenersatz Ruecklastschrift";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"
+"DE02120300000000202051";"03.02.25";"03.02.25";"GUTSCHR. UEBERWEISUNG";"Miete Februar Lindenweg 12";"";"";"";"";"";"";"Mieter A. Beispiel";"DE02100100100006820101";"PBNKDEFFXXX";"750,00";"EUR";"Umsatz gebucht"
+"DE02120300000000202051";"28.02.25";"28.02.25";"LASTSCHRIFT";"Strom Treppenhaus Abschlag Februar";"DE11ZZZ00000000001";"S-77";"";"";"";"";"Stadtwerke Beispielstadt";"DE02370502990000684712";"COKSDE33XXX";"-62,00";"EUR";"Umsatz gebucht"

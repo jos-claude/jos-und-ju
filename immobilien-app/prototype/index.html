@@ -10,10 +10,13 @@
 <body>
   <header class="topbar">
     <a href="#start" class="brand">Meine Mietobjekte</a>
-    <span class="demo-badge" title="Alle Daten sind erfunden">Beispieldaten</span>
+    <span class="topbar-right">
+      <span class="demo-badge" id="demo-badge" title="Alle Daten sind erfunden">Beispieldaten</span>
+      <button class="link-btn" id="logout-btn" type="button" hidden>Abmelden</button>
+    </span>
   </header>
   <main id="app" tabindex="-1"></main>
-  <footer class="footnote">
+  <footer class="footnote" id="footnote">
     Prototyp mit erfundenen Beispieldaten. Keine Steuerberatung.
   </footer>
   <script src="config.js"></script>

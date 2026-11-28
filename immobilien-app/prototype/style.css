@@ -216,4 +216,14 @@ h1 { font-size: 1.6rem; margin: 0 0 8px; }
 .summary dd { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .summary .link-btn { padding: 0; font-size: 0.85rem; flex: none; }
 
+/* Anmeldung, Kopfzeile, Import */
+.topbar-right { display: flex; align-items: center; gap: 14px; }
+.upload-btn { width: 100%; max-width: 24em; margin: 8px 0 16px; text-align: center; }
+.upload-btn.disabled { opacity: 0.6; pointer-events: none; }
+.howto { margin: 0 0 18px; background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); padding: 12px 16px; }
+.howto summary { cursor: pointer; font-weight: 600; }
+.howto ol { margin: 10px 0 0; padding-left: 22px; }
+.import-result { background: var(--surface); border: 2px solid var(--income); border-radius: var(--radius); padding: 14px 18px; margin: 0 0 22px; }
+.import-result h2 { font-size: 1.1rem; margin: 0 0 10px; color: var(--income); }
+
 .footnote { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 0 16px 24px; }
